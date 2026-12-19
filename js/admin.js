@@ -32,6 +32,12 @@
     adminTabsButtons: HC.$$('.admin-tab'),
     tabPanels: HC.$$('.tab-panel'),
     tabNotesBadge: $('#tabNotesBadge'),
+    tabMusicBadge: $('#tabMusicBadge'),
+
+    /* 재생 불가 곡 알림 (playerErrorReports) */
+    playerErrorAlert: $('#secPlayerErrors'),
+    playerErrorCount: $('#playerErrorCount'),
+    playerErrorList: $('#playerErrorList'),
 
     /* 음악 */
     musicStatePill: $('#musicStatePill'),
@@ -153,6 +159,9 @@
     authToken: 0,
     booted: false,
     activeTab: 'music',
+    playerErrors: {},
+    playerErrorSeason: null,
+    playerErrorsListener: null,
   };
 
   /* ── 탭 UI (location.hash 로 활성 탭 기억) ─────────────────────────────── */
@@ -216,6 +225,8 @@
     state.refs = [];
     if (state.notesListener) { try { state.notesListener.off(); } catch (_) {} state.notesListener = null; }
     if (state.logsListener) { try { state.logsListener.off(); } catch (_) {} state.logsListener = null; }
+    if (state.playerErrorsListener) { try { state.playerErrorsListener.off(); } catch (_) {} state.playerErrorsListener = null; }
+    state.playerErrorSeason = null;
   }
 
   function showView(name) {
@@ -289,6 +300,7 @@
 
   /* ── 렌더: 전체 ───────────────────────────────────────────────────────── */
   function renderAll(seasonChanged) {
+    setPlayerErrorsSeason(state.settings.season);
     renderPlayerSection();
     renderBackgroundSection();
     renderSeasonSection();
@@ -308,6 +320,138 @@
     if (seasonChanged && state.notesSeason && state.notesSeason !== season && !state.notesFollow) { /* 유지 */ }
   }
 
+  /* ── 재생 불가 곡 알림 (playerErrorReports · append-only · admin 전용 읽기) ──
+     학생/게스트 /front 가 YouTube 오류(2/5/100/101/150)를 만나면 playerErrorReports/{season}
+     에 한 번 보고하고 로컬에서 다음 곡으로 넘어간다. 관리자 화면은 미해결(deleted !== true)
+     보고를 모아 곡 단위로 묶어 보여주고, ‘다음 곡으로 넘기기’ / ‘확인(숨김 · soft delete)’을
+     제공한다. 서버 삭제(remove)는 규칙상 불가. */
+  function setPlayerErrorsSeason(season) {
+    if (!season || state.playerErrorSeason === season) return;
+    if (state.playerErrorsListener) { try { state.playerErrorsListener.off(); } catch (_) {} state.playerErrorsListener = null; }
+    state.playerErrorSeason = season;
+    state.playerErrors = {};
+    renderPlayerErrorAlert();
+    const ref = state.db.ref('playerErrorReports/' + season);
+    const cb = function (snap) {
+      const obj = snap.val();
+      state.playerErrors = obj && typeof obj === 'object' ? obj : {};
+      renderPlayerErrorAlert();
+    };
+    ref.on('value', cb);
+    state.playerErrorsListener = { off: function () { ref.off('value', cb); } };
+  }
+
+  function unresolvedErrorGroups() {
+    const groups = {};
+    Object.keys(state.playerErrors || {}).forEach(function (id) {
+      const r = state.playerErrors[id];
+      if (!r || typeof r !== 'object' || r.deleted === true) return;
+      const key = String(r.trackIndex) + '|' + String(r.videoId) + '|' + String(r.errorCode);
+      if (!groups[key]) {
+        groups[key] = { trackIndex: Number(r.trackIndex) || 0, videoId: String(r.videoId || ''), errorCode: Number(r.errorCode) || 0, ids: [], count: 0, latest: 0 };
+      }
+      groups[key].ids.push(id);
+      groups[key].count++;
+      groups[key].latest = Math.max(groups[key].latest, Number(r.createdAt) || 0);
+    });
+    return Object.keys(groups).map(function (k) { return groups[k]; })
+      .sort(function (a, b) { return a.trackIndex - b.trackIndex || b.latest - a.latest; });
+  }
+
+  function renderPlayerErrorAlert() {
+    const groups = unresolvedErrorGroups();
+    const total = groups.reduce(function (s, g) { return s + g.count; }, 0);
+    if (els.tabMusicBadge) {
+      els.tabMusicBadge.hidden = groups.length === 0;
+      els.tabMusicBadge.textContent = String(groups.length);
+    }
+    if (!els.playerErrorAlert) return;
+    els.playerErrorAlert.hidden = groups.length === 0;
+    if (els.playerErrorCount) els.playerErrorCount.textContent = groups.length ? (groups.length + '곡 · 보고 ' + total + '건') : '';
+    if (!els.playerErrorList) return;
+    els.playerErrorList.innerHTML = groups.map(function (g) {
+      const track = state.tracks.length ? state.tracks[HC.mod(g.trackIndex, state.tracks.length)] : null;
+      const label = '#' + (g.trackIndex + 1) + ' · ' + g.videoId + ' · 오류 ' + g.errorCode;
+      return '<li class="pe-item" data-track-index="' + g.trackIndex + '" data-video-id="' + HC.esc(g.videoId) + '" data-error-code="' + g.errorCode + '">' +
+        '<div class="pe-info">' +
+          '<span class="pe-track">' + HC.esc(label) + '</span>' +
+          (track ? '<span class="pe-name">' + HC.esc(track.title) + '</span>' : '') +
+          (g.count > 1 ? '<span class="pe-count">×' + g.count + ' 보고</span>' : '') +
+        '</div>' +
+        '<div class="pe-actions">' +
+          '<button class="btn ghost sm" type="button" data-pe-action="advance">다음 곡으로 넘기기</button>' +
+          '<button class="btn ghost sm" type="button" data-pe-action="dismiss">확인(숨김)</button>' +
+        '</div>' +
+      '</li>';
+    }).join('');
+  }
+
+  function dismissErrorReports(ids) {
+    const season = state.playerErrorSeason || state.settings.season;
+    return Promise.all((ids || []).map(function (id) {
+      return state.db.ref('playerErrorReports/' + season + '/' + id).update({
+        deleted: true, deletedAt: Date.now(), deletedBy: state.uid,
+      });
+    }));
+  }
+
+  function advanceFromErrorGroup(g) {
+    const n = state.tracks.length;
+    if (!n) return Promise.reject(new Error('곡 목록을 불러오지 못했어요'));
+    const p = state.settings.player;
+    const reportIdx = HC.mod(g.trackIndex, n);
+    const curIdx = p.mode === 'embed' ? null : HC.mod(Number(p.trackIndex) || 0, n);
+    const from = (curIdx === null || curIdx !== reportIdx) ? reportIdx : curIdx;
+    const next = HC.mod(from + 1, n);
+    const payload = {
+      trackIndex: next,
+      isPlaying: true,
+      volume: p.volume,
+      command: 'next',
+      commandSeq: (Number(p.commandSeq) || 0) + 1,
+      updatedAt: HC.serverTimestamp(),
+      mode: 'list',
+      embedVideoId: p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID,
+      embedTitle: p.embedTitle || '',
+      embedLoop: p.embedLoop !== false,
+      startedAt: HC.serverTimestamp(),
+      trackDurationMs: HC.trackDurationMs(state.tracks[next]),
+      lastAdvanceBy: 'admin',
+    };
+    return state.db.ref('settings/player').update(payload).then(function () { return next; });
+  }
+
+  function handlePlayerErrorAction(ev) {
+    const btn = ev.target.closest ? ev.target.closest('[data-pe-action]') : null;
+    if (!btn) return;
+    const li = btn.closest ? btn.closest('.pe-item') : null;
+    if (!li) return;
+    const action = btn.getAttribute('data-pe-action');
+    const trackIndex = Number(li.getAttribute('data-track-index'));
+    const g = unresolvedErrorGroups().find(function (x) { return x.trackIndex === trackIndex; });
+    if (!g) return;
+    const ids = g.ids;
+    btn.disabled = true;
+    if (action === 'dismiss') {
+      dismissErrorReports(ids).then(function () {
+        HC.toast('재생 불가 곡 알림을 숨겼어요. (기록은 남아 있어요)', 'ok');
+      }).catch(function (err) {
+        HC.toast('알림 숨김 실패: ' + friendlyErr(err), 'err');
+      }).finally(function () { btn.disabled = false; });
+      return;
+    }
+    if (action === 'advance') {
+      const wasEmbed = state.settings.player.mode === 'embed';
+      advanceFromErrorGroup(g).then(function (next) {
+        return dismissErrorReports(ids).then(function () { return next; });
+      }).then(function (next) {
+        HC.toast((wasEmbed ? '플레이리스트 모드로 바꾸며 ' : '') + '다음 곡으로 넘겼어요: #' + (next + 1), 'ok');
+      }).catch(function (err) {
+        HC.toast('다음 곡 넘기기 실패: ' + friendlyErr(err), 'err');
+      }).finally(function () { btn.disabled = false; });
+    }
+  }
+
   function ensureAssets(season) {
     const token = ++state.assetToken;
     state.assetSeason = season;
@@ -317,6 +461,7 @@
       state.tracks = res[1];
       renderPlayerSection();
       renderBackgroundSection();
+      renderPlayerErrorAlert(); /* 곡 목록 로드 후 곡 제목 포함해 다시 그림 */
     });
   }
 
@@ -1042,6 +1187,8 @@
       });
     });
 
+    if (els.playerErrorList) els.playerErrorList.addEventListener('click', handlePlayerErrorAction);
+
     /* 음악 */
     els.musicPrev.addEventListener('click', function () {
       const p = state.settings.player;
@@ -1307,6 +1454,9 @@
     state.notesAllSeasons = [];
     state.logSeason = null;
     state.assetSeason = null;
+    state.playerErrors = {};
+    state.playerErrorSeason = null;
+    state.playerErrorsListener = null;
     state.tracks = [];
     state.manifest = { season: 'christmas', default: '0.png', files: ['0.png'] };
     state.filter = 'all';

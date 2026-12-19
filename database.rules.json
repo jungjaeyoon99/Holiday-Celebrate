@@ -273,6 +273,50 @@
         ".write": false
       },
       ".write": false
+    },
+    "playerErrorReports": {
+      ".read": "auth != null && root.child('roles').child(auth.uid).val() === 'admin'",
+      ".write": false,
+      "$season": {
+        ".indexOn": [
+          "createdAt",
+          "ipKey",
+          "deleted",
+          "trackIndex"
+        ],
+        ".write": false,
+        "$reportId": {
+          ".write": "newData.exists() && newData.hasChildren(['trackIndex','videoId','errorCode','ipKey','createdAt','deleted']) && ((!data.exists() && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin'))",
+          ".validate": "newData.hasChildren(['trackIndex','videoId','errorCode','ipKey','createdAt','deleted']) && $season.matches(/^[a-z0-9_-]{1,32}$/) && newData.child('trackIndex').isNumber() && newData.child('trackIndex').val() % 1 === 0 && newData.child('trackIndex').val() >= 0 && newData.child('trackIndex').val() <= 999 && newData.child('videoId').isString() && newData.child('videoId').val().matches(/^[A-Za-z0-9_-]{11}$/) && newData.child('errorCode').isNumber() && (newData.child('errorCode').val() === 2 || newData.child('errorCode').val() === 5 || newData.child('errorCode').val() === 100 || newData.child('errorCode').val() === 101 || newData.child('errorCode').val() === 150) && newData.child('ipKey').isString() && newData.child('ipKey').val().matches(/^[A-Za-z0-9_:-]{1,64}$/) && newData.child('createdAt').isNumber() && newData.child('deleted').isBoolean() && (data.exists() || (newData.child('deleted').val() === false && newData.child('createdAt').val() === now && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true)) && (data.exists() || (auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (!newData.child('deletedAt').exists() && !newData.child('deletedBy').exists()))",
+          "trackIndex": {
+            ".validate": "newData.isNumber() && newData.val() % 1 === 0 && newData.val() >= 0 && newData.val() <= 999 && (!data.exists() || newData.val() === data.val())"
+          },
+          "videoId": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{11}$/) && (!data.exists() || newData.val() === data.val())"
+          },
+          "errorCode": {
+            ".validate": "newData.isNumber() && (newData.val() === 2 || newData.val() === 5 || newData.val() === 100 || newData.val() === 101 || newData.val() === 150) && (!data.exists() || newData.val() === data.val())"
+          },
+          "ipKey": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_:-]{1,64}$/) && (!data.exists() || newData.val() === data.val())"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber() && newData.val() > 0 && ((!data.exists() && newData.val() === now) || (data.exists() && newData.val() === data.val()))"
+          },
+          "deleted": {
+            ".validate": "newData.isBoolean() && (data.exists() || newData.val() === false)"
+          },
+          "deletedAt": {
+            ".validate": "(auth != null && root.child('roles').child(auth.uid).val() === 'admin') && newData.isNumber() && newData.val() > 0"
+          },
+          "deletedBy": {
+            ".validate": "(auth != null && root.child('roles').child(auth.uid).val() === 'admin') && newData.isString() && newData.val() === auth.uid && newData.val().length <= 64"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     }
   }
 }

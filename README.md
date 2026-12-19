@@ -18,7 +18,7 @@
 | Firebase Auth 이메일/비밀번호 | ⬜ Console 에서 사용 설정 필요 |
 | Realtime Database 규칙 게시 | ⬜ **Console 에 `database.rules.json` 붙여넣고 게시** (게시 전에는 모든 접근 401/거부) |
 | 관리자 지정 | ⬜ Console → 데이터 탭에서 `roles/{내 UID} = "admin"` 직접 추가 (앱에서는 변경 불가) |
-| 곡 목록 (`christmas/song/list.txt`) | ✅ 52곡 (시간순) · **YouTube 공식 오디오 스트리밍 전용** (GitHub 파일 용량 제한 때문에 mp3 업로드 안 함) · 52곡 모두 oEmbed 임베드 가능 확인 |
+| 곡 목록 (`christmas/song/list.txt`) | ✅ 52곡 (시간순) · **YouTube 공식 오디오 스트리밍 전용** (GitHub 파일 용량 제한 때문에 mp3 업로드 안 함) · 52곡 전부 **실제 Chromium 임베드(IFrame Player) 재생 검증** 완료 — #27(`aJNwmivj-IE`, 오류 150)만 재생 불가라 공식 채널 Lyric Video `EpaS5Us6u6s`(4:14)로 교체 (`scratch/hc-test/real_embed_audit.json`) |
 | 단일 YouTube 임베드 모드 | ✅ 관리자 콘솔에서 **플레이리스트 ↔ 단일 임베드** 전환 가능 (기본 `q-ZFpbrokMg` · 주소/ID 입력 · 제목 자동 조회 · loop) |
 | 배경 (`christmas/background/`) | ✅ 14장 (`0.png` ~ `13.png`, `manifest.json`) — 원본 파일은 수정하지 않음 |
 
@@ -32,6 +32,7 @@
 - **git 태그 `backup-before-admin-tabs-20261219`** → admin 5탭·토글 통일·로컬 전용·전체화면 스크롤 직전 `main` 커밋 `01ca647`.
 - **git 태그 `backup-before-force-sync-20261219`** → 강제 실시간 연동·강제 고정 추가 직전 `main` 커밋 `f75227f`.
 - **git 태그 `backup-before-autoadvance-20261219`** → 서버 자동 다음 곡(시간 검증 규칙)·쪽지 자동 스크롤 강화 직전 `main` 커밋 `2cf7863`.
+- **git 태그 `backup-before-track27-fix-20261219`** → #27 실임베드 교체·재생 불가 곡 오류 보고(`playerErrorReports`)·관리자 알림 직전 `main` 커밋 `d3a2f23`.
 - 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
 - 되돌리기: `git checkout <태그>` 또는 `git reset --hard <태그>`
 
@@ -126,6 +127,9 @@
   - `playerVars`: `autoplay:1, controls:0, rel:0, modestbranding:1, playsinline:1, disablekb:1, fs:0, iv_load_policy:3, origin`(http/https 인 경우만)
   - 브라우저 자동재생이 막혀 있으면 **“👆 화면을 누르면 음악이 시작됩니다”** 배지를 띄우고, 화면을 누르면 재생 시작 (Web Audio 도 함께 잠금 해제)
   - **곡이 끝나면 서버에서 다음 곡으로 — 규칙 시간 검증 자동 넘김**: `/front` 가 **실시간 연동 중**(로컬 조절 없음 · `settings/player.mode === 'list'` · `isPlaying === true`)이면, 곡 끝(`ENDED` — YouTube 또는 로컬 `<audio>`)에 `settings/player` 를 다음 곡으로 업데이트한다 (`trackIndex: (현재+1) % 곡수`, `startedAt: ServerValue.TIMESTAMP`, `trackDurationMs: list.txt 다음 곡 길이`, `updatedAt: ServerValue.TIMESTAMP`, `lastAdvanceBy: 'auto'`). **`database.rules.json` 이 서버에서 검증**한다: ① `now >= startedAt + trackDurationMs - 8000` (곡 길이만큼 지나야만, 허용 오차 8초는 규칙 고정 — 클라이언트가 늘릴 수 없음) ② 바로 다음 곡만(+1, 마지막 인덱스 51 에서만 0 으로) ③ `startedAt === now` · `updatedAt === now` (서버 시각 위조 불가) ④ `volume`·`command`·`commandSeq`·`embedVideoId`·`embedTitle`·`embedLoop` 는 기존 값과 완전히 동일 ⑤ 들어오는 `trackDurationMs` 30000~900000ms ⑥ `lastAdvanceBy === 'auto'` ⑦ `$other: false`. 성공하면 서버 스냅샷이 **이 `/front` · 모든 `/front` · 학생 페이지**를 동시에 다음 곡으로 맞춘다. 규칙이 거절하면(PERMISSION_DENIED — 다른 전자칠판이 먼저 넘겼거나, 아직 시간이 부족하거나, 관리자가 일시정지) **조용히 무시**하고 재생이 멈추지 않게 로컬로만 다음 곡으로 넘어간다. `sync.forceLocked` 가 `true` 여도 자동 넘김은 그대로 동작한다. 사용자가 직접 조절한 화면(로컬 조절 중)은 서버에 **쓰지 않고** 기존처럼 로컬로만 넘어간다
+  - **재생 불가 곡(YouTube `onError` 2·5·100·101·150) 안전 처리** — `list` 모드에서 오류가 나면:
+    - **관리자로 로그인된 `/front`** (`roles/{uid} === 'admin'` 확인): 서버 `settings/player` 를 **즉시** 다음 곡으로 넘깁니다 (`trackIndex: (현재+1)%곡수`, `startedAt/updatedAt: ServerValue.TIMESTAMP`, `trackDurationMs: 다음 곡 길이`, `lastAdvanceBy: 'admin'`). 관리자는 `settings` 의 admin `.write` 로 쓰므로 시간 검증과 무관하게 동작하고, **모든 `/front`·학생 화면이 같은 스냅샷을 받아 함께 다음 곡으로** 넘어갑니다 (연속 실패 시 무한 루프 방지 상한 있음).
+    - **그 외(게스트 · 일반 로그인)**: `settings/player` 에는 **절대 쓰지 않고** 로컬에서 바로 다음 곡으로 넘어가며, `playerErrorReports/{시즌}/{reportId}` 에 `{trackIndex, videoId, errorCode, ipKey, createdAt: ServerValue.TIMESTAMP, deleted: false}` 를 **추가만** 남깁니다 (세션 내 `(시즌|trackIndex)` 당 1회 중복 방지).
   - `list.txt` 의 `local_file` 칸에 파일명을 적으면 그 곡은 `{시즌}/music/{파일}` 로컬 `<audio>` 로 먼저 재생되고, 파일이 없거나 오류가 나면 같은 곡을 YouTube 로 자동 폴백 (지금은 전부 비어 있어 YouTube 로 재생)
   - **단일 YouTube 임베드 모드** (`settings/player.mode === "embed"`): `embedVideoId` 영상 하나를 YouTube IFrame API 로 계속 재생합니다. `isPlaying`·`volume`·`embedLoop`(끝나면 같은 영상을 다시 `loadVideoById` 로 반복, 끄면 정지)·`restart` 를 그대로 따르고, 멈춤/오류 시 같은 영상을 최대 3회 다시 불러오기를 시도합니다. 재생 중에도 `0.png` 배경은 전체 화면 그대로 유지되고 메모·이모지도 그대로 떠요. 관리자가 `list` 로 되돌리면 52곡 플레이리스트로 바로 이어서 재생됩니다
 - **학생 메모**: `notes/{시즌}` 에서 `deleted !== true` 인 메모를 최근 것부터 최대 **60개**까지 좌우 열에 말풍선으로 표시 (`limitToLast(120)` 조회 후 활성만)
@@ -155,12 +159,13 @@
 - 이메일/비밀번호 로그인 → `roles/{uid} === 'admin'` 확인
   - 관리자가 아니면 **“관리자 권한이 없습니다”** + 내 UID + 로그아웃 버튼
 - **5개 탭 UI** (sticky 탭 바 · `location.hash` 로 활성 탭 기억 · 페이드인 전환 · 키보드 ←/→/Home/End · 모바일 가로 스크롤 · 페이지 가로 넘침 0 · 각 탭은 자기 카드만 표시):
-  1. **`🎵 음악·배경`** (`#music`) — 🎵 음악 제어 + 🖼️ 배경 제어
+  1. **`🎵 음악·배경`** (`#music`) — ⚠️ 재생 불가 곡 알림(있을 때만) + 🎵 음악 제어 + 🖼️ 배경 제어
   2. **`🎛 전자칠판`** (`#front`) — 🎛 전자칠판 조작 권한 + 🔃 쪽지 자동 스크롤 + 📱 학생 페이지 QR 코드
   3. **`⚙️ 설정`** (`#settings`) — 📅 시즌 설정 + 😊 이모지 설정 + 📝 메모 제한
   4. **`💌 쪽지`** (`#notes`) — 💬 학생 메모 관리 + 탭에 **활성 메모 수 배지**
   5. **`🛡️ 보안·로그`** (`#security`) — 🚫 IP 차단 목록 · 접속 기록
 - 카드 내용 (데스크톱 2열 · 모바일 1열):
+  - **⚠️ 재생 불가 곡 알림** (`#secPlayerErrors`, 미해결 `playerErrorReports/{시즌}` 가 있을 때만 표시 + 탭 배지) — `#27 · EpaS5Us6u6s · 오류 150` 처럼 곡 단위로 묶어 표시(같은 곡 중복 보고는 `×N 보고`). **다음 곡으로 넘기기**(모든 화면을 함께 다음 곡으로 · `settings/player` admin 쓰기 + 해당 보고 소프트삭제) · **확인(숨김)**(보고를 `deleted:true` 로 소프트삭제, 기록은 남음)
   - **🎵 음악 제어** — 현재 곡(제목·아티스트·`n / 52` 또는 `EMBED · 반복 ON/OFF`·재생 상태), **재생 모드 전환**(`🎵 플레이리스트(list.txt · 52곡)` / `▶ 단일 YouTube 임베드`), ⏮ 이전 / ▶⏸ 재생·일시정지 / ⏭ 다음 / ↺ 처음부터, 음량(0~100%)
      - **서버 자동 넘김용 곡 시계**: 곡 변경(이전/다음/드롭다운)·처음부터(restart)·일시정지→재생(resume)·모드 전환(`select`) 때마다 `startedAt: ServerValue.TIMESTAMP`, `trackDurationMs: list.txt 곡 길이(ms)`(규칙 범위 30000~900000 으로 clamp), `updatedAt: ServerValue.TIMESTAMP`, `lastAdvanceBy: 'admin'` 을 함께 기록합니다 (일시정지 때는 `startedAt` 유지). 카드에 `서버 자동 넘김용 길이: 4:02 (242000ms) · 시작 시각 기록됨/없음` 안내 표시
      - **플레이리스트 모드**: 곡 선택 드롭다운(52곡) · 52곡 전체 반복(loop all)
@@ -222,7 +227,9 @@
   "ipBans/{ipKey}": { "banned": true, "ip": "203.0.113.7", "bannedAt": 1766...,
                       "updatedAt": 1766..., "updatedBy": "uid" },
   "visitorLogs/{시즌}/{logId}": { "ip": "...", "ipKey": "ip_...", "path": "/",
-                                  "createdAt": 1766..., "deleted": false }
+                                  "createdAt": 1766..., "deleted": false },
+  "playerErrorReports/{시즌}/{reportId}": { "trackIndex": 26, "videoId": "EpaS5Us6u6s", "errorCode": 150,
+                                            "ipKey": "ip_...", "createdAt": 1766..., "deleted": false }
 }
 ```
 
@@ -238,9 +245,10 @@
 | `emojis/{시즌}/{emojiId}` | 누구나 | 위와 동일한 **append-only** 구조 (생성만 비관리자, 차단 IP 불가, 하드 삭제 불가, `emoji` 1~16자, `createdAt === now`, `$other:false`) |
 | `ipBans` | 관리자(목록) · 누구나 `$ipKey` 단건만(내 차단 확인용) | **관리자만** · `banned` boolean · `updatedBy === auth.uid` · **하드 삭제 불가** (해제는 `banned:false`) |
 | `visitorLogs/{시즌}/{logId}` | **관리자만** | **추가만 비관리자 허용** (`newData.exists()` + `!data.exists()` + 전체 키 + 차단 IP 아님 + `deleted:false` + `createdAt === now`) · 수정은 관리자만 · **하드 삭제 불가** · `path` `^\/[A-Za-z0-9_\/-]*$`(≤32자) · `$other:false` |
-| `notes`, `notes/{시즌}`, `emojis`, `emojis/{시즌}`, `visitorLogs`, `visitorLogs/{시즌}` | — | **모두 `.write: false`** — 목록 전체를 지우거나 통째로 바꿀 수 없음 |
+| `playerErrorReports/{시즌}/{reportId}` | **관리자만** | **재생 불가 곡 오류 보고 — 추가만 비관리자 허용** (`newData.exists()` + `!data.exists()` + `hasChildren(['trackIndex','videoId','errorCode','ipKey','createdAt','deleted'])` + 차단 IP 아님 + `deleted:false` + `createdAt === now`) · `trackIndex` 정수 0~999 · `videoId` `^[A-Za-z0-9_-]{11}$` · `errorCode` `2|5|100|101|150` 만 · `ipKey` `^[A-Za-z0-9_:-]{1,64}$` · 수정·소프트삭제(`deleted:true` + `deletedAt/deletedBy`, 관리자만)·**하드 삭제 불가** · 본문 필드는 수정 시 불변 · `$other:false` |
+| `notes`, `notes/{시즌}`, `emojis`, `emojis/{시즌}`, `visitorLogs`, `visitorLogs/{시즌}`, `playerErrorReports`, `playerErrorReports/{시즌}` | — | **모두 `.write: false`** — 목록 전체를 지우거나 통째로 바꿀 수 없음 |
 
-- `notes/{시즌}` · `emojis/{시즌}` · `visitorLogs/{시즌}` 에 `.indexOn` (`createdAt`, `ipKey`, `nameKey`, `deleted`) 이 있어
+- `notes/{시즌}` · `emojis/{시즌}` · `visitorLogs/{시즌}` · `playerErrorReports/{시즌}` 에 `.indexOn` (`createdAt`, `ipKey`, `nameKey`, `deleted`, + reports 는 `trackIndex`) 이 있어
   학생 페이지의 IP/이름 카운트 조회와 전자칠판의 최신 메모 쿼리가 빠르게 동작합니다.
 - `roles` 가 규칙상 쓰기 불가이므로 **관리자 권한은 Firebase Console 데이터 탭에서만** 바꿀 수 있습니다.
 - **`settings/*` 는 전부 관리자 전용**: `season`·`allowedEmojis`·`limits`·`background`·`notesScroll`·`qrCode`·`frontControls`·`sync` 는 guest·비관리자 쓰기 불가(자식 키에 별도 `.write` 예외 없음). **유일한 예외는 `settings/player` 의 좁은 서버 자동 다음 곡 규칙** 하나뿐입니다. 전자칠판 조작은 전부 로컬에서만 일어나며, 서버 설정은 관리자만 바꿉니다.

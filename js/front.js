@@ -88,6 +88,9 @@
     /* 연속 재생 안전장치 */
     errorSkipCount: 0,
     errorSkipTimer: null,
+    adminErrorSkipCount: 0, /* 관리자(로그인) /front 의 서버 오류 스킵 연속 횟수 (무한 루프 방지) */
+    adminSkipBusy: false,
+    reportedErrors: {},     /* playerErrorReports 중복 방지 — 세션 내 (season|trackIndex) 당 1회 */
     resumeAttempts: 0,
     resumeTimer: null,
     wd: null,
@@ -595,6 +598,102 @@
     advanceTrack('skip');
   }
 
+  /* ── 재생 불가 곡 오류 보고 (playerErrorReports · append-only · 세션 내 곡별 1회) ──
+     학생/게스트 /front 는 settings/player 에 쓸 수 없다(rules 의 시간 검증). 그래서 이 화면은
+     로컬에서 바로 다음 곡으로 넘어가고, 관리자 화면이 알 수 있도록 가벼운 보고만 남긴다.
+     같은 곡(trackIndex)은 이 세션에서 한 번만 보내 스팸을 막는다. */
+  const ERROR_REPORT_CODES = [2, 5, 100, 101, 150];
+  function reportTrackError(code) {
+    if (state.isEmbed || state.usingLocal) return;
+    const track = state.currentTrack;
+    const idx = state.playingIndex;
+    const season = state.season;
+    if (!track || !track.youtubeId || idx < 0 || !season) return;
+    const codeNum = Number(code);
+    if (ERROR_REPORT_CODES.indexOf(codeNum) < 0) return;
+    const key = season + '|' + idx;
+    if (state.reportedErrors[key]) return;
+    state.reportedErrors[key] = true;
+    HC.getIp().then(function (ip) {
+      try {
+        const req = state.db.ref('playerErrorReports/' + season).push({
+          trackIndex: idx,
+          videoId: track.youtubeId,
+          errorCode: codeNum,
+          ipKey: HC.ipToKey(ip),
+          createdAt: HC.serverTimestamp(),
+          deleted: false,
+        });
+        if (req && typeof req.catch === 'function') req.catch(function () {});
+      } catch (_) {}
+    }).catch(function () {});
+  }
+
+  /* ── 관리자(로그인) /front: 재생 불가 곡 → 서버 settings/player 즉시 다음 곡 ──
+     roles/{uid} === 'admin' 으로 확인된 경우에만 이 경로를 탄다. settings 전체는 admin 전용
+     write 이므로 rules 의 시간 검증과 무관하게 관리자는 아무때나 다음 곡으로 넘길 수 있고,
+     모든 /front · 학생 화면이 같은 스냅샷을 받아 함께 다음 곡으로 넘어간다.
+     로그인하지 않았거나 일반 계정이면 절대 타지 않는다 — 비관리자가 임의로 곡을 건너뛰는
+     우회로가 되지 않도록. */
+  function tryAdminServerErrorSkip(code) {
+    if (!state.isAdmin || state.isEmbed || state.usingLocal) return false;
+    if (!isSyncedForAutoAdvance()) return false;
+    const maxTries = Math.max(3, state.tracks.length || 3);
+    if (state.adminErrorSkipCount >= maxTries) {
+      state.shouldPlay = false;
+      updatePlayerUI();
+      HC.toast('YouTube에서 재생할 수 있는 곡이 없어요. 잠시 후 다시 시도해 주세요.', 'err');
+      return true;
+    }
+    if (state.adminSkipBusy) return true; /* 이미 서버 넘김 요청 진행 중 */
+    const p = state.dbPlayer || {};
+    const n = state.tracks.length;
+    if (!n) return false;
+    const cur = HC.mod(Number(p.trackIndex) || 0, n);
+    const nextIdx = (cur + 1) % n;
+    const nextDurationMs = HC.trackDurationMs(state.tracks[nextIdx]);
+    state.adminSkipBusy = true;
+    state.adminErrorSkipCount++;
+    let req;
+    try {
+      req = state.db.ref('settings/player').update({
+        trackIndex: nextIdx,
+        startedAt: HC.serverTimestamp(),
+        trackDurationMs: nextDurationMs,
+        updatedAt: HC.serverTimestamp(),
+        lastAdvanceBy: 'admin',
+      });
+    } catch (err) {
+      state.adminSkipBusy = false;
+      return false;
+    }
+    if (req && typeof req.then === 'function') {
+      req.then(function () {
+        state.adminSkipBusy = false;
+      }).catch(function (err) {
+        state.adminSkipBusy = false;
+        state.adminErrorSkipCount = 0;
+        console.warn('[HC] admin error-skip write failed:', String((err && (err.code || err.message)) || err || ''));
+        reportTrackError(code);
+        scheduleLocalErrorSkip(code);
+      });
+    } else {
+      state.adminSkipBusy = false;
+      return false;
+    }
+    HC.toast('재생할 수 없는 곡(' + ((state.playingIndex >= 0 ? state.playingIndex : 0) + 1) + '번) — 모든 화면에서 다음 곡으로 넘겨요.', 'info');
+    return true;
+  }
+
+  function scheduleLocalErrorSkip(code) {
+    HC.toast('재생할 수 없는 곡(' + ((state.playingIndex >= 0 ? state.playingIndex : 0) + 1) + '번)이라 다음 곡으로 넘어가요.', 'info');
+    state.errorSkipTimer = setTimeout(function () {
+      state.errorSkipTimer = null;
+      if (state.usingLocal || !state.shouldPlay) return;
+      skipTrack('error ' + code);
+    }, TIMING.errorDelayMs);
+  }
+
   function onYtError(code) {
     if (state.usingLocal) return;
     if (state.errorSkipTimer) { clearTimeout(state.errorSkipTimer); state.errorSkipTimer = null; }
@@ -619,12 +718,10 @@
       }, TIMING.errorDelayMs);
       return;
     }
-    HC.toast('재생할 수 없는 곡(' + (state.playingIndex + 1) + '번)이라 다음 곡으로 넘어가요.', 'info');
-    state.errorSkipTimer = setTimeout(function () {
-      state.errorSkipTimer = null;
-      if (state.usingLocal || !state.shouldPlay) return;
-      skipTrack('error ' + code);
-    }, TIMING.errorDelayMs);
+    /* 관리자로 로그인된 /front 는 서버를 즉시 넘긴다 (모든 화면 동시 스킵). 아니면 보고 + 로컬 스킵 */
+    if (tryAdminServerErrorSkip(code)) return;
+    reportTrackError(code);
+    scheduleLocalErrorSkip(code);
   }
 
   function scheduleResumeFromPause() {
@@ -986,6 +1083,7 @@
           if (s === 1) { /* PLAYING */
             state.audioUnlocked = true;
             state.resumeAttempts = 0;
+            state.adminErrorSkipCount = 0;
             if (state.resumeTimer) { clearTimeout(state.resumeTimer); state.resumeTimer = null; }
             if (state.wd) { state.wd.stuckSince = 0; state.wd.retried = false; state.wd.lastMoveAt = Date.now(); }
             hideUnlockBadge();
@@ -1560,6 +1658,22 @@
     }
   }
 
+  /* ── /front 에서도 관리자 로그인 상태를 확인 (관리자 오류 스킵용) ─────────
+     /admin 에서 로그인해 둔 Firebase Auth 세션이 같은 출처(/front)에서도 유지되므로,
+     로그인된 uid 가 roles/{uid} === 'admin' 인지 한 번 확인해 둔다. */
+  function bindFrontAuth() {
+    if (!HC.auth || typeof HC.auth.onAuthStateChanged !== 'function') return;
+    HC.auth.onAuthStateChanged(function (user) {
+      const uid = user && user.uid ? user.uid : null;
+      state.uid = uid;
+      if (!uid) { state.isAdmin = false; return; }
+      HC.isAdminRole(uid).then(function (ok) {
+        if (state.uid !== uid) return;
+        state.isAdmin = !!ok;
+      }).catch(function () { state.isAdmin = false; });
+    });
+  }
+
   /* ── 부트 ─────────────────────────────────────────────────────────────── */
   function boot() {
     if (!HC.initFirebase()) {
@@ -1569,6 +1683,7 @@
       return;
     }
     state.db = HC.db;
+    bindFrontAuth();
 
     const onGesture = function () {
       state.audioUnlocked = true;
