@@ -18,6 +18,13 @@
   HC.SEASON_RE = /^[a-z0-9_-]{1,24}$/;
   HC.DEFAULT_EMBED_VIDEO_ID = 'q-ZFpbrokMg';
   HC.MAX_EMBED_TITLE_LEN = 120;
+  /* 곡 길이(ms) 검증 범위 — database.rules.json 의 settings/player.trackDurationMs 와 동일해야 합니다.
+     christmas/song/list.txt 52곡 실제 길이: 최소 2:11(131000ms) ~ 최대 4:33(273000ms) */
+  HC.TRACK_DURATION_MIN_MS = 30000;
+  HC.TRACK_DURATION_MAX_MS = 900000;
+  HC.TRACK_DURATION_FALLBACK_MS = 180000;
+  /* 서버 자동 다음 곡 시간 검증 허용 오차 — database.rules.json 의 - 8000 과 동일 (클라이언트가 늘릴 수 없음) */
+  HC.AUTO_ADVANCE_GRACE_MS = 8000;
   HC.NOTE_SCROLL_SPEED_MIN = 5;
   HC.NOTE_SCROLL_SPEED_MAX = 120;
   HC.NOTE_SCROLL_SPEED_DEFAULT = 28;
@@ -126,6 +133,7 @@
       player: {
         trackIndex: 0, isPlaying: false, volume: 70, command: '', commandSeq: 0,
         mode: 'list', embedVideoId: HC.DEFAULT_EMBED_VIDEO_ID, embedTitle: '', embedLoop: true,
+        startedAt: 0, trackDurationMs: 0, lastAdvanceBy: '',
       },
       background: { index: 0 },
       notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
@@ -173,6 +181,9 @@
     const volRaw = Number(player.volume);
     const embedId = HC.parseYouTubeVideoId(player.embedVideoId) || d.player.embedVideoId;
     const embedTitle = typeof player.embedTitle === 'string' ? player.embedTitle.trim().slice(0, HC.MAX_EMBED_TITLE_LEN) : '';
+    const startedRaw = Number(player.startedAt);
+    const tdmRaw = Number(player.trackDurationMs);
+    const lastAdvanceBy = player.lastAdvanceBy === 'auto' || player.lastAdvanceBy === 'admin' ? player.lastAdvanceBy : '';
     return {
       season: season,
       allowedEmojis: emojis,
@@ -190,6 +201,12 @@
         embedVideoId: embedId,
         embedTitle: embedTitle,
         embedLoop: player.embedLoop !== false,
+        /* 서버 자동 다음 곡 시간 검증용 메타데이터 (없는 예전 DB 도 0 으로 안전하게 호환) */
+        startedAt: Number.isFinite(startedRaw) && startedRaw > 0 ? Math.round(startedRaw) : 0,
+        trackDurationMs: Number.isFinite(tdmRaw) && tdmRaw > 0
+          ? Math.round(HC.clamp(tdmRaw, HC.TRACK_DURATION_MIN_MS, HC.TRACK_DURATION_MAX_MS))
+          : 0,
+        lastAdvanceBy: lastAdvanceBy,
       },
       background: {
         index: intOr(bg.index, 0),
@@ -290,6 +307,33 @@
     return { default: HC.DEFAULT_SEASON, seasons: [{ id: HC.DEFAULT_SEASON, name: '크리스마스', emoji: '🎄' }] };
   };
 
+  /* ── 곡 길이 파싱 ("4:02" → 242000ms, "1:02:03" 도 지원) ──────────────── */
+  HC.parseDurationMs = function (text) {
+    const s = String(text == null ? '' : text).trim();
+    if (!s) return 0;
+    const parts = s.split(':').map(function (x) { return Number(x); });
+    if (parts.length !== 2 && parts.length !== 3) return 0;
+    for (let i = 0; i < parts.length; i++) {
+      if (!Number.isFinite(parts[i]) || parts[i] < 0) return 0;
+    }
+    const sec = parts.length === 2
+      ? parts[0] * 60 + parts[1]
+      : parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (!Number.isFinite(sec) || sec <= 0) return 0;
+    return Math.round(sec * 1000);
+  };
+
+  /* 규칙 허용 범위(30s~15min)로 안전하게 clamp — 잘못된 길이는 기본값 180s */
+  HC.clampTrackDurationMs = function (ms) {
+    const n = Number(ms);
+    if (!Number.isFinite(n) || n <= 0) return HC.TRACK_DURATION_FALLBACK_MS;
+    return Math.round(HC.clamp(n, HC.TRACK_DURATION_MIN_MS, HC.TRACK_DURATION_MAX_MS));
+  };
+
+  HC.trackDurationMs = function (track) {
+    return HC.clampTrackDurationMs(HC.parseDurationMs(track && track.duration));
+  };
+
   /* list.txt — "#" 주석과 빈 줄은 무시. index | title | duration | youtube_id | local_file */
   HC.parseSongList = function (text) {
     const out = [];
@@ -305,6 +349,7 @@
         index: Number.isFinite(idx) ? idx : out.length + 1,
         title: title,
         duration: parts[2] || '',
+        durationMs: HC.clampTrackDurationMs(HC.parseDurationMs(parts[2] || '')),
         youtubeId: parts[3] || '',
         localFile: parts[4] || '',
       });

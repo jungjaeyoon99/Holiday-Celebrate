@@ -29,6 +29,9 @@
 - **git 태그 `backup-initial-20261219`** → 변경 전 `main` 커밋 `63335be` (`Create 0`).
 - **git 태그 `backup-before-note-scroll-20261219`** → 쪽지 스크롤·QR 기능 추가 직전 `main` 커밋 `e5ea75a`.
 - **git 태그 `backup-before-emoji-dock-20261219`** → 이모지 1줄 도크·전자칠판 확장·조작 권한·규칙 강화 직전 `main` 커밋 `97ed5bf`.
+- **git 태그 `backup-before-admin-tabs-20261219`** → admin 5탭·토글 통일·로컬 전용·전체화면 스크롤 직전 `main` 커밋 `01ca647`.
+- **git 태그 `backup-before-force-sync-20261219`** → 강제 실시간 연동·강제 고정 추가 직전 `main` 커밋 `f75227f`.
+- **git 태그 `backup-before-autoadvance-20261219`** → 서버 자동 다음 곡(시간 검증 규칙)·쪽지 자동 스크롤 강화 직전 `main` 커밋 `2cf7863`.
 - 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
 - 되돌리기: `git checkout <태그>` 또는 `git reset --hard <태그>`
 
@@ -122,7 +125,7 @@
   - **`PAUSED` 가 의도치 않게 발생**하면(관리자 일시정지가 아닐 때) 최대 **3회**까지 간격을 늘려 가며 부드럽게 재개를 시도하고, 그래도 안 되면 멈춥니다
   - `playerVars`: `autoplay:1, controls:0, rel:0, modestbranding:1, playsinline:1, disablekb:1, fs:0, iv_load_policy:3, origin`(http/https 인 경우만)
   - 브라우저 자동재생이 막혀 있으면 **“👆 화면을 누르면 음악이 시작됩니다”** 배지를 띄우고, 화면을 누르면 재생 시작 (Web Audio 도 함께 잠금 해제)
-  - 곡이 끝나면 다음 곡으로 자동 넘어감 — **전자칠판은 DB(`settings/player`)에 쓰지 않으므로** 자동 넘김도 이 화면에서만 로컬로 일어나고, 서버 설정과 달라지면 `실시간 연동` 버튼이 나타남
+  - **곡이 끝나면 서버에서 다음 곡으로 — 규칙 시간 검증 자동 넘김**: `/front` 가 **실시간 연동 중**(로컬 조절 없음 · `settings/player.mode === 'list'` · `isPlaying === true`)이면, 곡 끝(`ENDED` — YouTube 또는 로컬 `<audio>`)에 `settings/player` 를 다음 곡으로 업데이트한다 (`trackIndex: (현재+1) % 곡수`, `startedAt: ServerValue.TIMESTAMP`, `trackDurationMs: list.txt 다음 곡 길이`, `updatedAt: ServerValue.TIMESTAMP`, `lastAdvanceBy: 'auto'`). **`database.rules.json` 이 서버에서 검증**한다: ① `now >= startedAt + trackDurationMs - 8000` (곡 길이만큼 지나야만, 허용 오차 8초는 규칙 고정 — 클라이언트가 늘릴 수 없음) ② 바로 다음 곡만(+1, 마지막 인덱스 51 에서만 0 으로) ③ `startedAt === now` · `updatedAt === now` (서버 시각 위조 불가) ④ `volume`·`command`·`commandSeq`·`embedVideoId`·`embedTitle`·`embedLoop` 는 기존 값과 완전히 동일 ⑤ 들어오는 `trackDurationMs` 30000~900000ms ⑥ `lastAdvanceBy === 'auto'` ⑦ `$other: false`. 성공하면 서버 스냅샷이 **이 `/front` · 모든 `/front` · 학생 페이지**를 동시에 다음 곡으로 맞춘다. 규칙이 거절하면(PERMISSION_DENIED — 다른 전자칠판이 먼저 넘겼거나, 아직 시간이 부족하거나, 관리자가 일시정지) **조용히 무시**하고 재생이 멈추지 않게 로컬로만 다음 곡으로 넘어간다. `sync.forceLocked` 가 `true` 여도 자동 넘김은 그대로 동작한다. 사용자가 직접 조절한 화면(로컬 조절 중)은 서버에 **쓰지 않고** 기존처럼 로컬로만 넘어간다
   - `list.txt` 의 `local_file` 칸에 파일명을 적으면 그 곡은 `{시즌}/music/{파일}` 로컬 `<audio>` 로 먼저 재생되고, 파일이 없거나 오류가 나면 같은 곡을 YouTube 로 자동 폴백 (지금은 전부 비어 있어 YouTube 로 재생)
   - **단일 YouTube 임베드 모드** (`settings/player.mode === "embed"`): `embedVideoId` 영상 하나를 YouTube IFrame API 로 계속 재생합니다. `isPlaying`·`volume`·`embedLoop`(끝나면 같은 영상을 다시 `loadVideoById` 로 반복, 끄면 정지)·`restart` 를 그대로 따르고, 멈춤/오류 시 같은 영상을 최대 3회 다시 불러오기를 시도합니다. 재생 중에도 `0.png` 배경은 전체 화면 그대로 유지되고 메모·이모지도 그대로 떠요. 관리자가 `list` 로 되돌리면 52곡 플레이리스트로 바로 이어서 재생됩니다
 - **학생 메모**: `notes/{시즌}` 에서 `deleted !== true` 인 메모를 최근 것부터 최대 **60개**까지 좌우 열에 말풍선으로 표시 (`limitToLast(120)` 조회 후 활성만)
@@ -132,7 +135,7 @@
   - **자동 위↔아래 왕복 스크롤**: `settings/notesScroll.autoScroll` 이 `true` 이고 쪽지가 화면보다 많을 때, `speed` px/s 속도로 아래까지 천천히 내려갔다가 (약 1.3초 멈춤) 위로 올라갔다가 (약 1.3초 멈춤) 계속 반복합니다
     - 사용자가 드래그·휠·터치를 하면 **그동안 멈추고, 손을 뗀 뒤 약 2.8초** 쉬었다가 지금 위치에서 다시 이어서 움직입니다
     - 관리자 콘솔에서 `autoScroll`·`speed`(5~120 px/s)를 바꾸면 **새로고침 없이 즉시** 반영됩니다 (끄면 수동 스크롤만 동작)
-    - **전체화면에서도 자동 스크롤**: `fullscreenchange`·`webkitfullscreenchange`·`resize`·`ResizeObserver(.notes-col)` 때마다 오버플로/페이드 클래스 재계산 + 소수 픽셀 누적기를 새 `maxScroll` 로 clamp + `requestAnimationFrame` 루프 재시작, `:fullscreen`/-webkit-full-screen 에서 `.notes-field`/`.notes-col` 높이를 `100dvh` 로 고정해 전체화면에서도 쪽지가 끊김 없이 오르내립니다
+    - **전체화면·배율에서도 확실히 자동 스크롤**: 열마다 **소수 픽셀 위치 누적기(`pos`)** 를 권위 있는 위치로 두고(매 프레임 `scrollTop` 을 왕복 읽지 않음), 끝(`maxScroll`)에 닿으면 정확히 `maxScroll` 로 고정 → 1.3초 멈춤 → 반대 방향으로 반전한다. HiDPI/125% 배율에서 브라우저가 `scrollTop` 을 정수로 반올림해도 누적기는 항상 전진하며, 누적기는 **사용자 휠·터치·드래그 때만** 실제 `scrollTop` 으로 다시 맞춘다. `.notes-col` 에는 `scroll-behavior: auto` 를 명시해 `smooth` 가 자동 스크롤을 방해할 수 없게 했고, `fullscreenchange`·`webkitfullscreenchange`·`resize`·`visibilitychange`·`ResizeObserver`·`MutationObserver`(새 쪽지)·웹폰트 로드 때마다 누적기를 다시 맞추고 `requestAnimationFrame` 루프를 (재)시작한다. `:fullscreen`(html/body/-webkit) 에서 `.notes-field`/`.notes-col` 높이를 `100dvh` 로 고정. **쪽지 열 바깥(중앙 화면·“화면을 누르면” 배지)을 클릭해도 자동 스크롤은 멈추지 않고**, `prefers-reduced-motion: reduce` 여도 JS 자동 스크롤 루프는 계속 돈다
   - 새 메모가 오면 **팝인 애니메이션 + Web Audio 로 합성한 “삽글” 팝 사운드** (오디오 잠금 상태면 조용히 넘어감)
   - 관리자가 편집하면 말풍선 내용이 바로 갱신, 삭제하면 사라짐
 - **학생 페이지 QR 코드 카드** (오른쪽 아래, 리퀴드 글래스): `settings/qrCode.enabled` 가 `true` 일 때만 표시되고 `false` 가 되면 부드럽게 사라집니다
@@ -140,7 +143,7 @@
   - 캡션 `쪽지·이모지 보내기` + 작은 주소 표시, 쪽지 열·중앙 곡명·하단 플레이어와 겹치지 않는 자리에 배치 (모바일은 더 작게)
 - **떠오르는 이모지**: `emojis/{시즌}` 에 새로 추가된 이모지가 화면 아래에서 위로 살랑이며 떠오르며 사라짐 (최대 48개 동시)
 - **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
-  - **전자칠판은 Firebase `settings/*` 에 절대 쓰지 않습니다** (관리자로 로그인돼 있어도 · 토글이 허용이어도): 버튼·음량·다음 배경은 모두 **이 화면에서만** 로컬로 동작하며 서버 설정은 바뀌지 않습니다
+  - **전자칠판은 Firebase `settings/*` 에 쓰지 않습니다** (관리자로 로그인돼 있어도 · 토글이 허용이어도): 버튼·음량·다음 배경은 모두 **이 화면에서만** 로컬로 동작하며 서버 설정은 바뀌지 않습니다. **유일한 예외**는 실시간 연동 중 곡이 끝났을 때의 **서버 자동 다음 곡**(`settings/player` 의 `trackIndex`·`startedAt`·`trackDurationMs`·`updatedAt`·`lastAdvanceBy:'auto'` 만, 규칙의 시간·다음 곡·불변 필드 검증을 통과할 때만)입니다
   - **실시간 연동 버튼** (음량 슬라이더 오른쪽): 로컬 상태(`trackIndex`/`isPlaying`/`volume` + 배경 `bgIndex`)가 서버 `settings` 와 **이미 맞춰져 있으면 버튼을 숨기고**, 달라졌을 때만 컴팩트한 **`실시간 연동`** 버튼을 표시합니다. 누르면 로컬 조절을 모두 지우고 서버의 현재 트랙·재생 상태·음량·배경으로 즉시 맞추며 버튼이 사라집니다. 관리자가 `settings/player`·`settings/background` 를 바꾸면 그 값이 바로 반영됩니다
   - **🔄 관리자 강제 실시간 연동** (`settings/sync.seq`): `/admin` 의 `🔄 모든 화면 실시간 강제 연동` 버튼이 `settings/sync.seq` 를 +1 하면, 열려 있는 모든 `/front` 가 그 증가를 감지해 **즉시 `syncLocalToServer()` 로 곡·재생/일시정지·음량·모드·배경의 모든 로컬 조절을 지우고 현재 서버 상태로 맞춥니다.** 토스트 `관리자가 서버 상태와 실시간 연동했어요.` · `실시간 연동` 버튼까지 바로 숨김 · `frontControls.locked` 여부와 무관하게 동작 · 페이지를 새로 열 때는 현재 seq 를 기억만 해 불필요한 토스트/동기화가 없습니다
   - **🔒 강제 실시간 연동 고정** (`settings/sync.forceLocked === true`): `/admin` 의 `강제 실시간 연동 고정` 토글이 켜지면 모든 `/front` 가 서버 상태에 강제로 고정됩니다. 로컬 조절을 즉시 지우고 하단 플레이어 독·음량·`🖼 다음 배경 ›` 버튼·`실시간 연동` 버튼을 숨기고 모든 로컬 핸들러(이전/재생/다음/음량/다음 배경)를 막으며, 관리자의 곡·재생/일시정지·음량·모드·배경 변경을 즉시 따라갑니다. `frontControls.locked === false` 나 `allowBackgroundNext === true` 여도 강제 고정이 우선합니다. 토글을 끄면(`false`) 기존 `frontControls.locked`·`allowBackgroundNext` 허용 설정대로 바로 돌아갑니다
@@ -159,6 +162,7 @@
   5. **`🛡️ 보안·로그`** (`#security`) — 🚫 IP 차단 목록 · 접속 기록
 - 카드 내용 (데스크톱 2열 · 모바일 1열):
   - **🎵 음악 제어** — 현재 곡(제목·아티스트·`n / 52` 또는 `EMBED · 반복 ON/OFF`·재생 상태), **재생 모드 전환**(`🎵 플레이리스트(list.txt · 52곡)` / `▶ 단일 YouTube 임베드`), ⏮ 이전 / ▶⏸ 재생·일시정지 / ⏭ 다음 / ↺ 처음부터, 음량(0~100%)
+     - **서버 자동 넘김용 곡 시계**: 곡 변경(이전/다음/드롭다운)·처음부터(restart)·일시정지→재생(resume)·모드 전환(`select`) 때마다 `startedAt: ServerValue.TIMESTAMP`, `trackDurationMs: list.txt 곡 길이(ms)`(규칙 범위 30000~900000 으로 clamp), `updatedAt: ServerValue.TIMESTAMP`, `lastAdvanceBy: 'admin'` 을 함께 기록합니다 (일시정지 때는 `startedAt` 유지). 카드에 `서버 자동 넘김용 길이: 4:02 (242000ms) · 시작 시각 기록됨/없음` 안내 표시
      - **플레이리스트 모드**: 곡 선택 드롭다운(52곡) · 52곡 전체 반복(loop all)
      - **단일 임베드 모드**: YouTube 주소/ID 입력(기본 `https://www.youtube.com/watch?v=q-ZFpbrokMg`, watch · youtu.be · embed · shorts · 생 ID 모두 인식) + 표시 제목(비워 두면 YouTube 제목 자동 조회, 실패 시 `YouTube Embed (<id>)`) + **반복(loop)** 체크 + **임베드 적용 · 저장** 버튼. 이전/다음 버튼은 플레이리스트 모드에서만 활성화(임베드 모드에서는 비활성 + 안내), 재생/일시정지·음량·처음부터는 두 모드 모두 동작
   - **🖼️ 배경 제어** — 현재 배경 미리보기, ← 이전 / 다음 →, `3 / 14 · 2.jpg` 표시
@@ -178,7 +182,7 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261219c` 캐시 버스팅 적용 (`admin/`, `front/`, `/`) 
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261219d` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 
 ---
 
@@ -196,7 +200,10 @@
                 "mode": "list",                  // "list" | "embed"
                 "embedVideoId": "q-ZFpbrokMg",     // 11자 YouTube 영상 ID
                 "embedTitle": "...",              // 0~120자 (빈 문자열 가능)
-                "embedLoop": true },              // 끝나면 반복
+                "embedLoop": true,                // 끝나면 반복
+                "startedAt": 1766...,             // 현재 곡 시작(또는 재시작) 서버 시각 (ms)
+                "trackDurationMs": 242000,         // 현재 곡 길이 (30000~900000ms)
+                "lastAdvanceBy": "admin" },        // "admin" | "auto"
     "background": { "index": 0, "updatedAt": 1766... },
     "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
     "qrCode": { "enabled": true },                       // 전자칠판에 학생 페이지 QR 표시
@@ -224,6 +231,7 @@
 | --- | --- | --- |
 | `roles` | 관리자 · 본인(`$uid`)만 | **항상 불가** (`".write": false`) — Console 전용 |
 | `settings` | 누구나 | **`.write` = `auth != null && roles/{uid} === 'admin'`** (관리자만 — `season`, `allowedEmojis`, `limits`, `player`, `notesScroll`, `qrCode`, `frontControls`, `sync` 전부 포함). 비관리자는 어떤 형제 키도 쓸 수 없음. `frontControls` 는 `locked`·`allowBackgroundNext` boolean 만 + `$other: false` |
+| `settings/player` | 누구나 | **관리자**는 `settings` 의 admin `.write` 로 전체 제어. **비관리자(guest·일반 로그인)는 서버 자동 다음 곡 하나만** — 자체 `.write` 가 아래를 **모두** 요구: `data.exists() && newData.exists()` · 양쪽 `mode === 'list'` · 양쪽 `isPlaying === true` · `data.startedAt > 0` · `data.trackDurationMs >= 30000` · **`now >= startedAt + trackDurationMs - 8000`** (8초 허용 오차는 규칙 고정) · `trackIndex` 는 **+1 또는 마지막(51 이상)에서만 0** (그 외 -1·+2·같은 인덱스·0→0·중간에서 0·소수·문자열 전부 거부) · `startedAt === now && updatedAt === now` · 새 `trackDurationMs` 30000~900000 · `lastAdvanceBy === 'auto'` · `volume`·`command`·`commandSeq`·`embedVideoId`·`embedTitle`·`embedLoop` 는 `data` 와 **정확히 동일** · `$other: false` (새 필드 주입 불가) · `startedAt > 0` · `trackDurationMs` 30000~900000 · `lastAdvanceBy` `'auto'|'admin'` 검증. 생성·삭제·`settings` 루트 경유·다른 `settings/*` 키는 전부 거부 |
 | `settings/sync` | 누구나 | **관리자 전용** (`settings` 의 admin `.write` 상속, 자체 `.write` 없음): `hasChildren(['seq','updatedAt','forceLocked'])` · `seq` ≥ 0 정수 · `updatedAt === now` · `forceLocked` boolean · `$other:false` — 원샷 강제 연동(`seq+1, updatedAt, forceLocked`)·고정 토글(`forceLocked:true + seq+1`)·해제(`update({forceLocked:false, updatedAt})`) 모두 검증 통과, guest·비관리자는 전부 거부 |
 | `settings/background` | 누구나 | **관리자 전용** (`settings` 의 admin `.write` 상속, 자체 `.write`/예외 없음): `index` 0~999 정수 · `updatedAt === now` · `{index, updatedAt}` 만 + `$other:false`. **비관리자(guest·일반 로그인)는 `allowBackgroundNext === true` 여도 쓸 수 없음** — 전자칠판은 로컬에서만 배경을 넘기고 서버엔 쓰지 않습니다 |
 | `notes/{시즌}/{noteId}` | 누구나 | **추가(append)만 비관리자 허용** — `newData.exists()` + `hasChildren(['name','nameKey','text','ip','ipKey','createdAt','deleted'])` + `!data.exists()` + 차단 IP 아님. 수정/소프트 삭제/복구는 **관리자만** · **하드 삭제 불가**. 필드별 검증 + `$other:false`: `name` 1~30자(공백만 불가) · `nameKey` 1~30자 소문자만 · `text` 1~500자 · `ip` IPv4/IPv6/`unknown`(≤45자) · `ipKey` `^[A-Za-z0-9_:-]{1,64}$` · `createdAt === now`(생성 시 **ServerValue.TIMESTAMP** 필수, 수정 시 불변) · `deleted === false`(생성 시) · `deletedAt/deletedBy/editedAt/editedBy/restoredAt/restoredBy` 는 **관리자만**(`*By` 는 `auth.uid`) · 시즌 키 `^[a-z0-9_-]{1,32}$` |
@@ -235,7 +243,8 @@
 - `notes/{시즌}` · `emojis/{시즌}` · `visitorLogs/{시즌}` 에 `.indexOn` (`createdAt`, `ipKey`, `nameKey`, `deleted`) 이 있어
   학생 페이지의 IP/이름 카운트 조회와 전자칠판의 최신 메모 쿼리가 빠르게 동작합니다.
 - `roles` 가 규칙상 쓰기 불가이므로 **관리자 권한은 Firebase Console 데이터 탭에서만** 바꿀 수 있습니다.
-- **`settings/*` 는 전부 관리자 전용**: `season`·`allowedEmojis`·`limits`·`player`·`background`·`notesScroll`·`qrCode`·`frontControls`·`sync` 어느 것도 guest·비관리자는 쓸 수 없습니다(자식 키에 별도 `.write` 예외 없음). 전자칠판 조작은 전부 로컬에서만 일어나며, 서버 설정은 관리자만 바꿉니다.
+- **`settings/*` 는 전부 관리자 전용**: `season`·`allowedEmojis`·`limits`·`background`·`notesScroll`·`qrCode`·`frontControls`·`sync` 는 guest·비관리자 쓰기 불가(자식 키에 별도 `.write` 예외 없음). **유일한 예외는 `settings/player` 의 좁은 서버 자동 다음 곡 규칙** 하나뿐입니다. 전자칠판 조작은 전부 로컬에서만 일어나며, 서버 설정은 관리자만 바꿉니다.
+- **곡 목록이 52곡보다 줄어들면** `database.rules.json` 의 `settings/player` `.write` 안 마지막 인덱스 숫자 `51` 도 `(곡 수 - 1)` 로 함께 바꿔 주세요 (현재 `christmas/song/list.txt` 52곡 기준).
 - **시각 검증 — `createdAt` / `background.updatedAt` 은 `newData.val() === now`**: 클라이언트가 `Date.now()` 대신 `firebase.database.ServerValue.TIMESTAMP`(`HC.serverTimestamp()`)를 보내 서버가 채운 타임스탬프가 규칙의 `now` 와 정확히 일치합니다. 위조·오래된·미래 타임스탬프는 거부됩니다.
 - **추가 전용(append-only) 구조**: 비관리자는 새 노트/이모지/로그를 **추가만** 할 수 있고, 덮어쓰기·편집·소프트 삭제·복구·하드 삭제·목록 삭제는 모두 거부됩니다. `$other: { ".validate": false }` 로 예상 밖 필드 주입(예: `deleted:true`, `editedBy`, `isAdmin`)도 막습니다.
 - IP 는 브라우저가 공개 API 로 조회해 보내는 값이라 규칙이 실제 접속 IP 를 검증할 수는 없습니다(우회 가능).
@@ -324,6 +333,11 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - **🔒 강제 실시간 연동 고정 토글**: ON(`고정됨`) → `forceLocked:true, seq+1, updatedAt` 저장 → `/front` 즉시 서버 상태로 강제 고정 · 하단 플레이어 독·음량·`다음 배경 ›`·`실시간 연동` 버튼 모두 숨김 + `inert`/비활성 + 강제 클릭·음량 입력·다음 배경 클릭 가드 · 관리자 곡·음량·일시정지·배경 변경 즉시 반영 · `frontControls.locked=false`/`allowBackgroundNext=true` 여도 강제 고정 우선 · OFF(`해제됨`) → `forceLocked:false, updatedAt` 저장 후 기존 `frontControls` 토글(`locked`·`allowBackgroundNext`)이 다시 그대로 적용되고 로컬 `다음 배경` 조절도 복귀 · 새로 연 `/front` 가 이미 `forceLocked:true` 면 바로 숨김(토스트 없음) · 모바일 390×844 가로 넘침 0
   - **규칙**: `settings/sync` (`seq` 정수 ≥0 · `updatedAt === now` · `forceLocked` boolean · `$other:false`, admin 전용 `.write` 상속) + guest/non-admin 전부 거부 — `scratch/hc-test/check_rules.js` **665개 통과** (DevTools 콘솔 우회 37종 포함) · `scratch/hc-test/run_ui_tests.py` **551개 통과** (콘솔 오류 0)
   - **스크린샷**: `downloads/hc-preview-admin-force-sync.png` (전자칠판 조작 권한 카드 안 강제 연동 버튼 + 강제 고정 토글)
+- 2026-12-19 추가 라운드 4 (`backup-before-autoadvance-20261219` = `2cf7863` 이후):
+  - **⏭ 서버 자동 다음 곡 + 시간 검증 규칙**: 실시간 연동 중인 `/front` 가 곡 끝(`ENDED`)에 `settings/player` 를 다음 곡으로 업데이트 → 서버 스냅샷이 모든 `/front`·학생 페이지를 동시에 넘김. 규칙이 `now >= startedAt + trackDurationMs - 8000` · 다음 곡(+1, 마지막 51→0 만) · `startedAt/updatedAt === now` · 불변 형제 필드(volume·command·commandSeq·embedVideoId·embedTitle·embedLoop) · `lastAdvanceBy === 'auto'` · `$other:false` 를 검증. 권한 거절(다른 화면이 먼저 넘김·시간 부족·일시정지)은 **조용히 무시**하고 로컬로만 다음 곡(재생 안 멈춤, 오류 토스트/콘솔 오류 0). `forceLocked` 여도 동작, 로컬 조절 중인 화면은 서버에 쓰지 않음. 관리자는 곡 변경·처음부터·재생(resume)·모드 전환 때 `startedAt`·`trackDurationMs`·`updatedAt`·`lastAdvanceBy:'admin'` 기록 + `서버 자동 넘김용 길이: 4:02 (242000ms)` 안내
+  - **쪽지 자동 스크롤 재설계(보통·전체화면 모두)**: 열별 소수 픽셀 `pos` 누적기(매 프레임 `scrollTop` 왕복 읽기 제거 → 125% DPR 정수 반올림에 걸리지 않음) · 끝 도달 시 정확히 `maxScroll`/`0` 고정 후 1.3초 멈춤 뒤 반전 · `.notes-col { scroll-behavior: auto }` 명시 · `visibilitychange`·`ResizeObserver`·`MutationObserver`·`fonts.ready` 때 루프 재시작 · 쪽지 열 바깥(중앙·음악 잠금 배지) 클릭은 자동 스크롤을 멈추지 않음 · `prefers-reduced-motion: reduce` 에서도 JS 루프 동작 · `:fullscreen`(html/body)에서 `100dvh` 높이 고정
+  - **검증**: `scratch/hc-test/check_rules.js` **763개 통과** (자동 다음 곡 전용 100여 개: 정상·8초 경계·조기 스킵·잘못된 곡·위조 시각·형제 변조·`$other` 주입·더블 스킵 레이스·관리자 전체 제어 등 + DevTools 우회 표) · `scratch/hc-test/run_ui_tests.py` **631개 통과** (서버 자동 넘김 28 · 관리자 곡 시계 17 · 스크롤 하드닝 35 — 1440×900 보통, 실제 `requestFullscreen()` + 1920×1080, DPR 1.25, reduced-motion, 콘솔 오류 0)
+  - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시해야** 서버 자동 다음 곡이 동작합니다. 게시 후 관리자 콘솔에서 ▶/⏸ 또는 곡 변경을 한 번 누르면 `startedAt`·`trackDurationMs` 가 기록됩니다 (그 전에는 자동 넘김이 규칙에서 거절되어 기존처럼 로컬로만 넘어갑니다).
 - 쪽지 스크롤·자동 왕복·QR 코드 검증 (모의 Firebase, 새로고침 없이 실시간 반영):
   - 규칙 (`scratch/hc-test/check_rules.js`, 146개 통과): `settings/notesScroll.autoScroll` boolean · `speed` 5~120 (4·121·문자열 거부) · `settings/qrCode.enabled` boolean · 비관리자/익명 쓰기 거부
   - UI (`scratch/hc-test/run_ui_tests.py`, 244개 통과): 쪽지 16개로 좌우 열 실제 넘침 확인 · 마우스 휠·드래그 수동 스크롤 · 자동 아래 이동 · 아래 끝에서 위로 반전 → 위 끝에서 다시 아래로(왕복) · 드래그 중 정지 + 손 뗀 뒤 유예 후 재개 · 속도 20↔120 px/s 실시간 차이 · `autoScroll:false` 즉시 정지(수동은 계속 동작) · 관리자 토글/슬라이더 저장 + 토스트 · QR 카드 표시/숨김 실시간 · QR 이미지 **cv2 로 실제 디코딩해 학생 페이지 주소 일치** · 쪽지 열/플레이어/곡명과 겹침 없음 (데스크톱 1440×900 + 모바일 390×844) · 콘솔 오류 0 · 가로 넘침 0

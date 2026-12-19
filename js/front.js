@@ -55,6 +55,7 @@
   const NOTES_QUERY_LIMIT = 120;  /* DB 에서 읽어오는 최근 메모 수 */
   const MAX_ACTIVE_NOTES = 60;    /* 전자칠판에 동시에 표시하는 활성 메모 상한 (스크롤 가능) */
   const NOTE_SCROLL_EDGE = 0.5;   /* 스크롤 끝 도달 판정 여유(px) */
+  const NOTE_SCROLL_MIN_OVERFLOW = 2; /* 이 이상 넘칠 때만 스크롤 가능으로 판정 */
 
   const state = {
     db: null,
@@ -106,8 +107,9 @@
     /* 메모 스크롤 (수동 슬라이드 + 자동 위↔아래 왕복) */
     noteScroll: {
       raf: null, lastTs: 0, dir: 1, pauseUntil: 0, userUntil: 0,
-      frac: [0, 0], /* 소수 픽셀 누적기 — 느린 속도에서도 정수 scrollTop 반올림에 걸리지 않게 */
-      dragging: false, dragCol: null, dragPointer: null, dragStartY: 0, dragStartTop: 0,
+      /* 열마다 소수 픽셀 위치 누적기(권위 있는 위치) — pos: 위치, applied: 마지막으로 DOM 에 쓴 정수 px */
+      cols: [{ pos: 0, applied: 0, init: false }, { pos: 0, applied: 0, init: false }],
+      dragging: false, dragCol: null, dragPointer: null, dragStartY: 0, dragStartPos: 0,
       touchActive: false,
     },
     /* QR 코드 */
@@ -506,6 +508,74 @@
     const next = HC.mod(cur + 1, n);
     selectTrack(next, true);
     updateSyncButton();
+  }
+
+  /* ── 서버 자동 다음 곡 (곡 끝 → settings/player 를 다음 곡으로) ───────────────
+     /front 가 지금 서버 상태와 실시간 연동 중이고(로컬 조절 없음 · list 모드 · 재생 중),
+     강제 연동 고정이든 아니든 곡이 끝나면(ENDED) 서버 settings/player 를 다음 곡으로
+     업데이트한다. database.rules.json 이 (1) 시작 시각 + 곡 길이만큼 시간이 지났는지,
+     (2) 바로 다음 곡(+1, 마지막이면 0)인지, (3) startedAt/updatedAt 이 서버 now 인지,
+     (4) 다른 필드를 하나도 건드리지 않았는지 검증한다.
+     성공하면 서버 스냅샷이 이 /front 와 모든 /front · 학생 페이지를 동시에 다음 곡으로
+     맞춘다. 규칙이 거절하면(다른 전자칠판이 먼저 넘겼거나 아직 시간이 부족하거나 관리자가
+     일시정지) 조용히 무시하고 로컬에서만 다음 곡으로 넘어간다. */
+  function isSyncedForAutoAdvance() {
+    const p = state.dbPlayer || {};
+    if (!state.tracks.length) return false;
+    if (state.playerOverride) return false; /* 사용자가 직접 조절한 화면은 서버에 쓰지 않음 */
+    if (p.mode === 'embed') return false;
+    if (p.isPlaying !== true) return false;
+    if (!isPlayerSyncedToServer()) return false;
+    return true;
+  }
+
+  function tryServerAutoAdvance() {
+    if (!isSyncedForAutoAdvance()) return false;
+    const p = state.dbPlayer || {};
+    const n = state.tracks.length;
+    const cur = HC.mod(Number(p.trackIndex) || 0, n);
+    const nextIdx = (cur + 1) % n;
+    const nextDurationMs = HC.trackDurationMs(state.tracks[nextIdx]);
+    let req;
+    try {
+      req = state.db.ref('settings/player').update({
+        trackIndex: nextIdx,
+        startedAt: HC.serverTimestamp(),
+        trackDurationMs: nextDurationMs,
+        updatedAt: HC.serverTimestamp(),
+        lastAdvanceBy: 'auto',
+      });
+    } catch (err) {
+      return false;
+    }
+    if (req && typeof req.then === 'function') {
+      const advanceLocallyIfNeeded = function () {
+        if (state.isEmbed) return;
+        /* 다른 전자칠판이 먼저 넘겼거나 이미 스냅샷으로 다음 곡이 된 경우엔 또 넘기지 않음 */
+        const curNow = state.playingIndex < 0 ? 0 : state.playingIndex;
+        if (curNow === nextIdx) { updateSyncButton(); return; }
+        advanceTrack('ended');
+      };
+      req.then(function () {
+        /* 성공: 곧 도착할 서버 스냅샷(trackIndex 변경)이 모든 화면을 다음 곡으로 맞춘다 */
+      }).catch(function (err) {
+        const code = String((err && (err.code || err.message)) || err || '');
+        if (code.indexOf('PERMISSION_DENIED') >= 0 || code.indexOf('permission_denied') >= 0) {
+          /* 규칙 거절(다른 전자칠판이 먼저 넘김 · 아직 시간 부족 · 관리자 일시정지) — 조용히 무시하고 재생이 멈추지 않게 로컬로만 다음 곡 */
+          advanceLocallyIfNeeded();
+          return;
+        }
+        console.warn('[HC] auto-advance write failed:', code || err);
+        advanceLocallyIfNeeded();
+      });
+    }
+    return true;
+  }
+
+  function handleTrackEnded() {
+    if (state.isEmbed) return;
+    if (tryServerAutoAdvance()) return; /* 성공 시 서버 스냅샷이 다음 곡을 재생한다 */
+    advanceTrack('ended'); /* 로컬만 조절 중이거나 서버가 목록 모드가 아니면 기존처럼 로컬 전환 */
   }
 
   /* ── 연속 재생 안전장치: 오류 스킵 · 워치독 · 일시정지 재개 ───────────── */
@@ -935,8 +1005,8 @@
               }
               return;
             }
-            /* 플레이리스트: 다음 곡을 loadVideoById 로 직접 재생 */
-            advanceTrack('ended');
+            /* 플레이리스트: 다음 곡을 다음으로 — 실시간 연동 중이면 서버 자동 넘김 시도 */
+            handleTrackEnded();
           }
           if (s === 2 && state.shouldPlay && !state.usingLocal) { /* PAUSED (의도치 않음) */
             scheduleResumeFromPause();
@@ -987,22 +1057,46 @@
     updateNoteScrollLoop();
   }
 
-  /* ── 메모 스크롤: 수동 슬라이드(드래그·휠·터치) + 자동 위↔아래 왕복 ──── */
+  /* ── 메모 스크롤: 수동 슬라이드(드래그·휠·터치) + 자동 위↔아래 왕복 ────
+     자동 스크롤은 el.scrollTop 을 왕복 읽어 판단하지 않고, 열마다 소수 픽셀 위치
+     누적기(colState.pos)를 권위 있는 위치로 유지한다. HiDPI/125% 배율에서 브라우저가
+     scrollTop 을 정수로 반올림해도 누적기는 항상 전진하며, 끝(maxScroll)에 닿으면
+     정확히 maxScroll 로 고정 → 1.3초 멈춤 → 방향 반전을 반복한다. 누적기는 실제
+     사용자 스크롤(휠·터치·드래그·스크롤바) 때만 DOM 의 scrollTop 으로 다시 맞춘다. */
   function noteCols() { return [els.notesLeft, els.notesRight]; }
-  function colMax(col) { return col ? Math.max(0, col.scrollHeight - col.clientHeight) : 0; }
+  function noteMax(col) { return col ? Math.max(0, col.scrollHeight - col.clientHeight) : 0; }
   function perfNow() {
     return (window.performance && typeof window.performance.now === 'function') ? window.performance.now() : Date.now();
   }
+  function noteColState(i) {
+    const st = state.noteScroll;
+    if (!st.cols || !st.cols[i] || typeof st.cols[i].pos !== 'number') {
+      st.cols = st.cols || [];
+      st.cols[i] = { pos: 0, applied: 0, init: false };
+    }
+    return st.cols[i];
+  }
+  /* DOM 의 실제 scrollTop → 소수 누적기로 동기화 (사용자 스크롤·드래그·리사이즈 때만) */
+  function syncNoteColPos(i) {
+    const col = noteCols()[i];
+    if (!col) return null;
+    const cs = noteColState(i);
+    const max = noteMax(col);
+    cs.pos = HC.clamp(Number(col.scrollTop) || 0, 0, max);
+    cs.applied = Math.round(cs.pos);
+    cs.init = true;
+    return cs;
+  }
 
   /* 스크롤 위치에 따라 위·아래 페이드 마스크 클래스를 갱신 */
-  function updateNoteFades(col) {
+  function updateNoteFades(col, posOpt) {
     if (!col) return;
-    const max = colMax(col);
-    if (max <= 2) {
+    const max = noteMax(col);
+    if (max <= NOTE_SCROLL_MIN_OVERFLOW) {
       col.classList.remove('has-top-fade', 'has-bottom-fade');
       return;
     }
-    const top = col.scrollTop;
+    const top = (typeof posOpt === 'number') ? posOpt : (Number(col.scrollTop) || 0);
     col.classList.toggle('has-top-fade', top > 4);
     col.classList.toggle('has-bottom-fade', top < max - 4);
   }
@@ -1010,12 +1104,13 @@
   /* 스크롤 가능한 열에만 페이드 마스크를 켜고, 넘치는 열이 있는지 돌려준다 */
   function refreshNoteOverflow() {
     let overflow = false;
-    noteCols().forEach(function (col) {
+    noteCols().forEach(function (col, i) {
       if (!col) return;
-      const has = colMax(col) > 2;
+      const has = noteMax(col) > NOTE_SCROLL_MIN_OVERFLOW;
       if (has) overflow = true;
       col.classList.toggle('is-scrollable', has);
-      updateNoteFades(col);
+      const cs = noteColState(i);
+      updateNoteFades(col, cs.init ? cs.pos : undefined);
     });
     return overflow;
   }
@@ -1024,7 +1119,6 @@
     const st = state.noteScroll;
     const dur = typeof ms === 'number' ? ms : TIMING.scrollUserPauseMs;
     st.userUntil = Math.max(st.userUntil, perfNow() + dur);
-    st.frac = [0, 0];
   }
 
   function stopNoteScrollLoop() {
@@ -1034,7 +1128,6 @@
       st.raf = null;
     }
     st.lastTs = 0;
-    st.frac = [0, 0];
   }
 
   /* autoScroll 이 켜져 있고 실제로 넘치는 메모가 있을 때만 rAF 루프를 돌린다 */
@@ -1060,11 +1153,11 @@
     const st = state.noteScroll;
     st.raf = requestAnimationFrame(tickNoteScroll);
     const ns = state.settings.notesScroll || { autoScroll: false, speed: HC.NOTE_SCROLL_SPEED_DEFAULT };
-    if (!ns.autoScroll) return;
+    if (!ns.autoScroll) { st.lastTs = 0; return; }
     const cols = noteCols();
     let overflow = false;
-    for (let i = 0; i < cols.length; i++) { if (colMax(cols[i]) > 2) { overflow = true; break; } }
-    if (!overflow) return;
+    for (let i = 0; i < cols.length; i++) { if (noteMax(cols[i]) > NOTE_SCROLL_MIN_OVERFLOW) { overflow = true; break; } }
+    if (!overflow) { st.lastTs = 0; return; }
     const now = (typeof ts === 'number') ? ts : perfNow();
     if (!st.lastTs) { st.lastTs = now; return; }
     const dt = Math.min(0.08, Math.max(0, (now - st.lastTs) / 1000));
@@ -1075,57 +1168,73 @@
 
     const speed = HC.clamp(Number(ns.speed) || HC.NOTE_SCROLL_SPEED_DEFAULT, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX);
     let atEnd = true;
+    let anyScrollable = false;
     for (let i = 0; i < cols.length; i++) {
       const col = cols[i];
-      const max = colMax(col);
-      if (max <= 2) continue;
-      /* 소수 픽셀을 누적해 1px 단위로 반영 (20 px/s 같은 느린 속도도 매끄럽게) */
-      st.frac[i] += st.dir * speed * dt;
-      const whole = st.frac[i] > 0 ? Math.floor(st.frac[i]) : Math.ceil(st.frac[i]);
-      if (whole !== 0) {
-        st.frac[i] -= whole;
-        col.scrollTop = HC.clamp(col.scrollTop + whole, 0, max);
+      if (!col) continue;
+      const max = noteMax(col);
+      const cs = noteColState(i);
+      if (!cs.init) {
+        cs.pos = HC.clamp(Number(col.scrollTop) || 0, 0, max);
+        cs.applied = Math.round(cs.pos);
+        cs.init = true;
       }
-      updateNoteFades(col);
-      const top = col.scrollTop;
-      if (st.dir > 0 ? top < max - NOTE_SCROLL_EDGE : top > NOTE_SCROLL_EDGE) atEnd = false;
+      if (max <= NOTE_SCROLL_MIN_OVERFLOW) {
+        cs.pos = HC.clamp(cs.pos, 0, max);
+        updateNoteFades(col, cs.pos);
+        continue;
+      }
+      anyScrollable = true;
+      /* 소수 픽셀 위치 누적기 — scrollTop 반올림과 무관하게 항상 전진 */
+      cs.pos = HC.clamp(cs.pos + st.dir * speed * dt, 0, max);
+      const writeVal = Math.round(cs.pos);
+      if (writeVal !== cs.applied) {
+        col.scrollTop = writeVal;
+        cs.applied = writeVal;
+      }
+      updateNoteFades(col, cs.pos);
+      const done = st.dir > 0 ? cs.pos >= max - NOTE_SCROLL_EDGE : cs.pos <= NOTE_SCROLL_EDGE;
+      if (!done) atEnd = false;
     }
-    if (atEnd) {
-      /* 아래 끝 → 위로, 위 끝 → 아래로 (왕복) + 짧은 멈춤 */
+    if (anyScrollable && atEnd) {
+      /* 아래 끝 → 위로, 위 끝 → 아래로 (왕복): 끝 위치로 정확히 고정하고 hold(1.3초) 뒤 반전 */
+      for (let i = 0; i < cols.length; i++) {
+        const col = cols[i];
+        if (!col) continue;
+        const max = noteMax(col);
+        if (max <= NOTE_SCROLL_MIN_OVERFLOW) continue;
+        const cs = noteColState(i);
+        cs.pos = st.dir > 0 ? max : 0;
+        cs.applied = Math.round(cs.pos);
+        col.scrollTop = cs.applied;
+        updateNoteFades(col, cs.pos);
+      }
       st.dir = st.dir > 0 ? -1 : 1;
       st.pauseUntil = now + TIMING.scrollPauseMs;
-      st.frac = [0, 0];
     }
   }
 
   /* 전체화면 전환·리사이즈 후에도 쪽지 자동 스크롤이 끊기지 않도록 다시 맞춤 */
   function resyncNotesAfterViewportChange() {
     const st = state.noteScroll;
-    /* 오버플로/페이드 클래스 재계산 + autoScroll 이면 rAF 루프 재시작 */
-    refreshNoteOverflow();
+    /* 뷰포트/전체화면 전환으로 바뀐 maxScroll 에 맞춰 실제 위치로 누적기를 다시 동기화 */
     noteCols().forEach(function (col, i) {
       if (!col) return;
-      const max = colMax(col);
-      if (col.scrollTop > max) col.scrollTop = max;
-      /* 소수 픽셀 누적기를 새 maxScroll 범위로 안전하게 제한 */
-      if (st.frac[i] > max) st.frac[i] = max;
-      if (st.frac[i] < -max) st.frac[i] = -max;
-      updateNoteFades(col);
+      const max = noteMax(col);
+      if (Number(col.scrollTop) > max) col.scrollTop = max;
+      syncNoteColPos(i);
+      updateNoteFades(col, noteColState(i).pos);
     });
-    const ns = state.settings.notesScroll || { autoScroll: false };
-    if (ns.autoScroll) {
-      /* 전체화면 전환 중 브라우저가 rAF 를 멈추거나 예약이 끊겼을 수 있으므로 루프를 다시 시작 */
-      stopNoteScrollLoop();
-      st.lastTs = 0;
-      updateNoteScrollLoop();
-    } else {
-      updateNoteScrollLoop();
-    }
+    refreshNoteOverflow();
+    /* 전체화면 전환·리사이즈 중 브라우저가 rAF 예약을 끊었을 수 있으므로 루프를 다시 시작 */
+    if (st.raf != null) { cancelAnimationFrame(st.raf); st.raf = null; }
+    st.lastTs = 0;
+    updateNoteScrollLoop();
   }
 
   function bindNoteScroll() {
     const st = state.noteScroll;
-    noteCols().forEach(function (col) {
+    noteCols().forEach(function (col, i) {
       if (!col) return;
 
       /* 마우스 휠·트랙패드: 브라우저 기본 스크롤에 맡기고 잠시 자동을 쉼 */
@@ -1139,25 +1248,38 @@
       const endTouch = function () {
         if (!st.touchActive) return;
         st.touchActive = false;
+        syncNoteColPos(i);
         markNoteUserInteract();
       };
       col.addEventListener('touchend', endTouch, { passive: true });
       col.addEventListener('touchcancel', endTouch, { passive: true });
+
+      /* scroll: 우리가 쓴 정수 위치와 다르거나(사용자 휠·터치·스크롤바) 사용자 조작 중일 때만 누적기를 DOM 에 맞춤 */
       col.addEventListener('scroll', function () {
-        updateNoteFades(col);
-        if (st.touchActive) markNoteUserInteract();
+        const cs = noteColState(i);
+        const max = noteMax(col);
+        const top = Number(col.scrollTop) || 0;
+        const userScrolling = st.touchActive || st.dragging || perfNow() < st.userUntil || Math.abs(top - cs.applied) > 2;
+        if (userScrolling) {
+          cs.pos = HC.clamp(top, 0, max);
+          cs.applied = Math.round(cs.pos);
+          cs.init = true;
+          if (st.touchActive) markNoteUserInteract();
+        }
+        updateNoteFades(col, cs.pos);
       }, { passive: true });
 
       /* 마우스·펜 드래그 (전자칠판 터치스크린 포함): 잡은 채로 위아래로 밀어 스크롤 */
       col.addEventListener('pointerdown', function (ev) {
         if (ev.pointerType === 'touch') { markNoteUserInteract(); return; }
         if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-        if (colMax(col) <= 2) return;
+        if (noteMax(col) <= NOTE_SCROLL_MIN_OVERFLOW) return;
+        const cs = syncNoteColPos(i) || noteColState(i);
         st.dragging = true;
         st.dragCol = col;
         st.dragPointer = ev.pointerId;
         st.dragStartY = ev.clientY;
-        st.dragStartTop = col.scrollTop;
+        st.dragStartPos = cs.pos;
         col.classList.add('dragging');
         try { col.setPointerCapture(ev.pointerId); } catch (_) {}
         markNoteUserInteract();
@@ -1167,8 +1289,12 @@
       col.addEventListener('pointermove', function (ev) {
         if (!st.dragging || st.dragCol !== col || ev.pointerId !== st.dragPointer) return;
         const dy = ev.clientY - st.dragStartY;
-        col.scrollTop = HC.clamp(st.dragStartTop - dy, 0, colMax(col));
-        updateNoteFades(col);
+        const cs = noteColState(i);
+        cs.pos = HC.clamp(st.dragStartPos - dy, 0, noteMax(col));
+        cs.applied = Math.round(cs.pos);
+        cs.init = true;
+        col.scrollTop = cs.applied;
+        updateNoteFades(col, cs.pos);
         ev.preventDefault();
       });
 
@@ -1179,6 +1305,7 @@
         st.dragPointer = null;
         col.classList.remove('dragging');
         try { if (ev && ev.pointerId !== undefined) col.releasePointerCapture(ev.pointerId); } catch (_) {}
+        syncNoteColPos(i);
         markNoteUserInteract(); /* 손을 뗀 뒤에도 잠시 자동 스크롤을 쉽니다 */
       };
       col.addEventListener('pointerup', endDrag);
@@ -1187,6 +1314,7 @@
         if (st.dragging && st.dragCol === col) {
           st.dragging = false; st.dragPointer = null;
           col.classList.remove('dragging');
+          syncNoteColPos(i);
           markNoteUserInteract();
         }
       });
@@ -1195,12 +1323,29 @@
     window.addEventListener('resize', resyncNotesAfterViewportChange, { passive: true });
     document.addEventListener('fullscreenchange', resyncNotesAfterViewportChange);
     document.addEventListener('webkitfullscreenchange', resyncNotesAfterViewportChange);
+    /* 탭이 다시 보일 때 rAF 가 끊겼었더라도 자동 스크롤 재시작 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      resyncNotesAfterViewportChange();
+    });
     if (typeof ResizeObserver === 'function') {
       try {
         const ro = new ResizeObserver(function () { resyncNotesAfterViewportChange(); });
         noteCols().forEach(function (col) { if (col) ro.observe(col); });
         state.noteScroll.resizeObserver = ro;
       } catch (_) {}
+    }
+    /* 새 쪽지 말풍선이 추가/삭제되면 오버플로를 다시 보고 루프를 (재)시작 */
+    if (typeof MutationObserver === 'function') {
+      try {
+        const mo = new MutationObserver(function () { updateNoteScrollLoop(); });
+        noteCols().forEach(function (col) { if (col) mo.observe(col, { childList: true }); });
+        state.noteScroll.mutationObserver = mo;
+      } catch (_) {}
+    }
+    /* 웹폰트 로드로 말풍선 높이가 바뀌면 오버플로/누적기를 다시 맞춤 */
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+      document.fonts.ready.then(function () { resyncNotesAfterViewportChange(); }).catch(function () {});
     }
   }
 
@@ -1449,7 +1594,7 @@
     if (els.bgNextBtn) els.bgNextBtn.addEventListener('click', advanceFrontBackground);
     if (els.syncBtn) els.syncBtn.addEventListener('click', syncLocalToServer);
 
-    els.audio.addEventListener('ended', function () { if (state.usingLocal) advanceTrack('ended'); });
+    els.audio.addEventListener('ended', function () { if (state.usingLocal) handleTrackEnded(); });
     els.audio.addEventListener('playing', function () { state.errorSkipCount = 0; hideUnlockBadge(); });
     els.audio.addEventListener('error', function () {
       if (!state.usingLocal || !state.currentTrack) return;

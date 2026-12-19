@@ -46,6 +46,7 @@
     musicVolOut: $('#musicVolOut'),
     musicSelect: $('#musicSelect'),
     musicTrackCount: $('#musicTrackCount'),
+    autoAdvanceHint: $('#autoAdvanceHint'),
     modeList: $('#modeList'),
     modeEmbed: $('#modeEmbed'),
     listModePanel: $('#listModePanel'),
@@ -362,6 +363,18 @@
     if (isEmbed) {
       els.transportHint.textContent = '이전/다음 곡은 플레이리스트 모드에서만 동작해요 · ↺ 처음부터는 임베드 영상을 처음부터 다시 재생합니다.';
     }
+    /* 서버 자동 다음 곡용 길이 안내 (settings/player.trackDurationMs / startedAt) */
+    if (els.autoAdvanceHint) {
+      if (isEmbed) {
+        els.autoAdvanceHint.textContent = '서버 자동 넘김은 플레이리스트 모드에서만 동작해요.';
+      } else if (track) {
+        const durMs = HC.trackDurationMs(track);
+        const started = Number(p.startedAt) > 0 ? '시작 시각 기록됨' : '시작 시각 기록 없음';
+        els.autoAdvanceHint.textContent = '서버 자동 넘김용 길이: ' + (track.duration || '—') + ' (' + durMs + 'ms) · ' + started;
+      } else {
+        els.autoAdvanceHint.textContent = '서버 자동 넘김용 길이: —';
+      }
+    }
 
     if (document.activeElement !== els.musicVol) {
       els.musicVol.value = String(p.volume);
@@ -394,21 +407,45 @@
   function writePlayer(patch) {
     const p = state.settings.player;
     const n = state.tracks.length;
+    const baseIdx = n > 0 ? HC.mod(p.trackIndex, n) : p.trackIndex;
     const base = {
-      trackIndex: n > 0 ? HC.mod(p.trackIndex, n) : p.trackIndex,
+      trackIndex: baseIdx,
       isPlaying: p.isPlaying,
       volume: p.volume,
       command: p.command || '',
       commandSeq: p.commandSeq || 0,
-      updatedAt: Date.now(),
+      updatedAt: HC.serverTimestamp(),
       mode: p.mode === 'embed' ? 'embed' : 'list',
       embedVideoId: p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID,
       embedTitle: p.embedTitle || '',
       embedLoop: p.embedLoop !== false,
+      /* 서버 자동 다음 곡 시간 검증용 — 곡이 바뀔 때마다 startedAt/trackDurationMs 를 다시 기록 */
+      startedAt: Number(p.startedAt) > 0 ? Math.round(Number(p.startedAt)) : HC.serverTimestamp(),
+      trackDurationMs: Number(p.trackDurationMs) > 0
+        ? HC.clampTrackDurationMs(p.trackDurationMs)
+        : HC.trackDurationMs(n > 0 ? state.tracks[baseIdx] : null),
+      lastAdvanceBy: 'admin',
     };
     const next = Object.assign({}, base, patch);
     if (patch.commandSeq === undefined) next.commandSeq = base.commandSeq + 1;
-    next.updatedAt = Date.now();
+    next.lastAdvanceBy = 'admin';
+    next.updatedAt = HC.serverTimestamp();
+
+    const nextIdx = n > 0 ? HC.mod(next.trackIndex, n) : next.trackIndex;
+    next.trackIndex = nextIdx;
+    /* 곡 변경 · 처음부터(restart) · 새 선택(select: 드롭다운/모드 전환) · 일시정지→재생(resume) → 서버 곡 시계를 지금으로 */
+    const clockReset = patch.startedAt !== undefined
+      || nextIdx !== baseIdx
+      || patch.command === 'restart'
+      || patch.command === 'select'
+      || (next.mode === 'list' && p.mode === 'embed')
+      || (next.isPlaying === true && p.isPlaying !== true);
+    if (clockReset) next.startedAt = HC.serverTimestamp();
+    if (clockReset || !(Number(next.trackDurationMs) > 0)) {
+      next.trackDurationMs = HC.trackDurationMs(n > 0 ? state.tracks[nextIdx] : null);
+    } else {
+      next.trackDurationMs = HC.clampTrackDurationMs(next.trackDurationMs);
+    }
     return state.db.ref('settings/player').update(next).catch(function (err) {
       HC.toast('음악 제어 실패: ' + friendlyErr(err), 'err');
     });

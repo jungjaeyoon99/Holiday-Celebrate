@@ -31,6 +31,7 @@
         }
       },
       "player": {
+        ".write": "data.exists() && newData.exists() && data.child('mode').val() === 'list' && newData.child('mode').val() === 'list' && data.child('isPlaying').val() === true && newData.child('isPlaying').val() === true && data.child('startedAt').isNumber() && data.child('startedAt').val() > 0 && data.child('trackDurationMs').isNumber() && data.child('trackDurationMs').val() >= 30000 && data.child('trackDurationMs').val() <= 900000 && data.child('trackIndex').isNumber() && data.child('trackIndex').val() >= 0 && data.child('trackIndex').val() <= 1000 && data.child('trackIndex').val() % 1 === 0 && now >= data.child('startedAt').val() + data.child('trackDurationMs').val() - 8000 && newData.child('trackIndex').isNumber() && newData.child('trackIndex').val() % 1 === 0 && ((data.child('trackIndex').val() < 51 && newData.child('trackIndex').val() === data.child('trackIndex').val() + 1) || (data.child('trackIndex').val() >= 51 && newData.child('trackIndex').val() === 0)) && newData.child('startedAt').val() === now && newData.child('updatedAt').val() === now && newData.child('trackDurationMs').isNumber() && newData.child('trackDurationMs').val() >= 30000 && newData.child('trackDurationMs').val() <= 900000 && newData.child('lastAdvanceBy').val() === 'auto' && newData.child('volume').val() === data.child('volume').val() && newData.child('command').val() === data.child('command').val() && newData.child('commandSeq').val() === data.child('commandSeq').val() && newData.child('embedVideoId').val() === data.child('embedVideoId').val() && newData.child('embedTitle').val() === data.child('embedTitle').val() && newData.child('embedLoop').val() === data.child('embedLoop').val()",
         "trackIndex": {
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000 && newData.val() % 1 === 0"
         },
@@ -60,6 +61,18 @@
         },
         "embedLoop": {
           ".validate": "newData.isBoolean()"
+        },
+        "startedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "trackDurationMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 30000 && newData.val() <= 900000"
+        },
+        "lastAdvanceBy": {
+          ".validate": "newData.isString() && (newData.val() === 'auto' || newData.val() === 'admin')"
+        },
+        "$other": {
+          ".validate": false
         }
       },
       "background": {
