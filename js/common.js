@@ -1,0 +1,462 @@
+/* ==========================================================================
+   Holiday-Celebrate — js/common.js
+   Shared helpers: Firebase init, escaping, settings/season/song/background
+   loaders, IP + ipKey, soft-delete payloads, toast, Web Audio pop, time format
+   ========================================================================== */
+(function (global) {
+  'use strict';
+
+  const HC = (global.HC = global.HC || {});
+
+  /* ── Constants ────────────────────────────────────────────────────────── */
+  HC.DEFAULT_SEASON = 'christmas';
+  HC.DEFAULT_EMOJIS = ['❤️', '⭐', '🎄', '🎅', '❄️', '🎁', '✨', '🔔'];
+  HC.EMOJI_PRESETS = ['❤️', '⭐', '🎄', '🎅', '❄️', '🎁', '✨', '🔔', '🍬', '🦌', '⛄', '🎶', '💖', '🌟', '🥳', '😂'];
+  HC.MAX_NAME_LEN = 30;
+  HC.MAX_TEXT_LEN = 500;
+  HC.EMOJI_COOLDOWN_MS = 500;
+  HC.SEASON_RE = /^[a-z0-9_-]{1,24}$/;
+  HC.DEFAULT_EMBED_VIDEO_ID = 'q-ZFpbrokMg';
+  HC.MAX_EMBED_TITLE_LEN = 120;
+
+  /* ── DOM ──────────────────────────────────────────────────────────────── */
+  HC.$ = function (sel, root) { return (root || document).querySelector(sel); };
+  HC.$$ = function (sel, root) { return Array.from((root || document).querySelectorAll(sel)); };
+
+  HC.esc = function (value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  HC.clamp = function (n, min, max) { return Math.min(max, Math.max(min, n)); };
+  HC.mod = function (n, m) { return m > 0 ? ((n % m) + m) % m : 0; };
+
+  /* ── Base URL (root vs /front/ or /admin/) ────────────────────────────── */
+  HC.baseUrl = function () {
+    const p = (global.location && global.location.pathname) || '/';
+    return /\/(front|admin)(\/|$)/.test(p) ? '../' : './';
+  };
+
+  HC.url = function (relPath) {
+    return HC.baseUrl() + String(relPath || '').replace(/^\/+/, '');
+  };
+
+  /* ── Firebase init (compat SDK) ───────────────────────────────────────── */
+  HC.initFirebase = function () {
+    const fb = global.firebase;
+    const cfg = global.FIREBASE_CONFIG;
+    if (!fb || typeof fb.initializeApp !== 'function') return false;
+    if (!cfg || !cfg.apiKey || !cfg.databaseURL) return false;
+    try {
+      if (!fb.apps || !fb.apps.length) fb.initializeApp(cfg);
+      HC.db = fb.database();
+      HC.auth = fb.auth ? fb.auth() : null;
+      return !!HC.db;
+    } catch (err) {
+      console.error('[HC] Firebase init failed', err);
+      return false;
+    }
+  };
+
+  /* roles/{uid} === 'admin' — Console 에서만 지정 (규칙상 쓰기 불가) */
+  HC.isAdminRole = function (uid) {
+    return new Promise(function (resolve) {
+      if (!HC.db || !uid) { resolve(false); return; }
+      HC.db.ref('roles/' + uid).once('value').then(function (snap) {
+        resolve(snap.val() === 'admin');
+      }).catch(function () { resolve(false); });
+    });
+  };
+
+  /* ── IP + ipKey ───────────────────────────────────────────────────────── */
+  HC.sanitizeIp = function (raw) {
+    const ip = String(raw == null ? '' : raw).trim();
+    if (!ip || ip.length > 64) return 'unknown';
+    return /^[0-9a-fA-F:.]+$/.test(ip) ? ip : 'unknown';
+  };
+
+  /* ipKey: RTDB 키로 안전한 형태 (IPv6 콜론 → 밑줄). 규칙의 /^[A-Za-z0-9_-]{1,64}$/ 와 일치 */
+  HC.ipToKey = function (ip) {
+    return 'ip_' + HC.sanitizeIp(ip).replace(/[^a-zA-Z0-9]/g, '_');
+  };
+
+  let ipPromise = null;
+  HC.getIp = function () {
+    if (ipPromise) return ipPromise;
+    ipPromise = (async function () {
+      try {
+        const cached = global.sessionStorage.getItem('hc_ip');
+        if (cached) return HC.sanitizeIp(cached);
+      } catch (_) {}
+      const endpoints = Array.isArray(global.HC_IP_ENDPOINTS) && global.HC_IP_ENDPOINTS.length
+        ? global.HC_IP_ENDPOINTS
+        : ['https://api.ipify.org?format=json', 'https://api64.ipify.org?format=json'];
+      for (let i = 0; i < endpoints.length; i++) {
+        try {
+          const res = await fetch(endpoints[i], { cache: 'no-store' });
+          if (!res.ok) continue;
+          const text = await res.text();
+          let ip = '';
+          try { ip = JSON.parse(text).ip || ''; } catch (_) { ip = text.trim(); }
+          ip = HC.sanitizeIp(ip);
+          if (ip !== 'unknown') {
+            try { global.sessionStorage.setItem('hc_ip', ip); } catch (_) {}
+            return ip;
+          }
+        } catch (_) {}
+      }
+      return 'unknown';
+    })();
+    return ipPromise;
+  };
+
+  /* ── Settings normalization ───────────────────────────────────────────── */
+  HC.defaultSettings = function () {
+    return {
+      season: HC.DEFAULT_SEASON,
+      allowedEmojis: HC.DEFAULT_EMOJIS.slice(),
+      limits: { maxNotesPerIp: 0, maxNotesPerName: 0 },
+      player: {
+        trackIndex: 0, isPlaying: false, volume: 70, command: '', commandSeq: 0,
+        mode: 'list', embedVideoId: HC.DEFAULT_EMBED_VIDEO_ID, embedTitle: '', embedLoop: true,
+      },
+      background: { index: 0 },
+    };
+  };
+
+  function intOr(v, fb) {
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fb;
+  }
+
+  function readEmojis(raw) {
+    if (Array.isArray(raw)) {
+      return raw.filter(function (e) { return typeof e === 'string' && e.length >= 1 && e.length <= 16; });
+    }
+    if (raw && typeof raw === 'object') {
+      return Object.keys(raw)
+        .sort(function (a, b) { return Number(a) - Number(b); })
+        .map(function (k) { return raw[k]; })
+        .filter(function (e) { return typeof e === 'string' && e.length >= 1 && e.length <= 16; });
+    }
+    return HC.DEFAULT_EMOJIS.slice();
+  }
+
+  HC.normalizeSettings = function (raw) {
+    const d = HC.defaultSettings();
+    if (!raw || typeof raw !== 'object') return d;
+    const r = raw;
+    const season = typeof r.season === 'string' && HC.SEASON_RE.test(r.season) ? r.season : d.season;
+    const emojis = r.allowedEmojis === undefined || r.allowedEmojis === null ? d.allowedEmojis : readEmojis(r.allowedEmojis);
+    const limits = r.limits && typeof r.limits === 'object' ? r.limits : {};
+    const player = r.player && typeof r.player === 'object' ? r.player : {};
+    const bg = r.background && typeof r.background === 'object' ? r.background : {};
+    const volRaw = Number(player.volume);
+    const embedId = HC.parseYouTubeVideoId(player.embedVideoId) || d.player.embedVideoId;
+    const embedTitle = typeof player.embedTitle === 'string' ? player.embedTitle.trim().slice(0, HC.MAX_EMBED_TITLE_LEN) : '';
+    return {
+      season: season,
+      allowedEmojis: emojis,
+      limits: {
+        maxNotesPerIp: intOr(limits.maxNotesPerIp, 0),
+        maxNotesPerName: intOr(limits.maxNotesPerName, 0),
+      },
+      player: {
+        trackIndex: intOr(player.trackIndex, 0),
+        isPlaying: player.isPlaying === true,
+        volume: Number.isFinite(volRaw) ? Math.round(HC.clamp(volRaw, 0, 100)) : 70,
+        command: typeof player.command === 'string' ? player.command : '',
+        commandSeq: intOr(player.commandSeq, 0),
+        mode: player.mode === 'embed' ? 'embed' : 'list',
+        embedVideoId: embedId,
+        embedTitle: embedTitle,
+        embedLoop: player.embedLoop !== false,
+      },
+      background: {
+        index: intOr(bg.index, 0),
+      },
+    };
+  };
+
+  /* ── YouTube 주소/ID 파싱 · 제목 조회 ─────────────────────────────────── */
+  /* 전체 URL, youtu.be, ?v=, /embed/, /shorts/, /live/ 또는 11자 ID → 11자 ID (실패 시 '') */
+  HC.parseYouTubeVideoId = function (input) {
+    const s = String(input == null ? '' : input).trim();
+    if (!s) return '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+    let m = s.match(/[?&]v=([A-Za-z0-9_-]{11})(?=[&#]|$)/);
+    if (m) return m[1];
+    m = s.match(/(?:youtu\.be\/|\/embed\/|\/shorts\/|\/live\/|\/v\/)([A-Za-z0-9_-]{11})(?=[?&#/]|$)/);
+    if (m) return m[1];
+    return '';
+  };
+
+  HC.youtubeWatchUrl = function (id) {
+    const vid = HC.parseYouTubeVideoId(id) || HC.DEFAULT_EMBED_VIDEO_ID;
+    return 'https://www.youtube.com/watch?v=' + vid;
+  };
+
+  /* 임베드 표시 제목: embedTitle → 'YouTube Embed (<id>)' */
+  HC.embedDisplayTitle = function (player) {
+    const p = player || {};
+    const title = typeof p.embedTitle === 'string' ? p.embedTitle.trim() : '';
+    if (title) return title;
+    const id = HC.parseYouTubeVideoId(p.embedVideoId) || HC.DEFAULT_EMBED_VIDEO_ID;
+    return 'YouTube Embed (' + id + ')';
+  };
+
+  /* YouTube oEmbed 는 CORS 헤더가 없어 브라우저에서 직접 못 읽을 수 있으므로
+     CORS 를 허용하는 noembed 를 먼저, 그다음 YouTube oEmbed 를 시도합니다. */
+  HC.fetchYouTubeTitle = async function (videoId) {
+    const id = HC.parseYouTubeVideoId(videoId);
+    if (!id) return '';
+    const watch = 'https://www.youtube.com/watch?v=' + id;
+    const sources = [
+      'https://noembed.com/embed?url=' + encodeURIComponent(watch),
+      'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(watch),
+    ];
+    for (let i = 0; i < sources.length; i++) {
+      try {
+        const res = await fetch(sources[i], { cache: 'no-store' });
+        if (!res.ok) continue;
+        const data = await res.json();
+        const title = data && typeof data.title === 'string' ? data.title.trim() : '';
+        if (title) return title.slice(0, HC.MAX_EMBED_TITLE_LEN);
+      } catch (_) {}
+    }
+    return '';
+  };
+
+  HC.emojiListFromSettings = function (settings) {
+    if (settings && Array.isArray(settings.allowedEmojis)) return settings.allowedEmojis;
+    return HC.DEFAULT_EMOJIS.slice();
+  };
+
+  /* ── Static data loaders ──────────────────────────────────────────────── */
+  HC.fetchJSON = async function (relPath) {
+    const res = await fetch(HC.url(relPath), { cache: 'no-cache' });
+    if (!res.ok) throw new Error('HTTP ' + res.status + ' ' + relPath);
+    return res.json();
+  };
+
+  HC.loadSeasons = async function () {
+    try {
+      const data = await HC.fetchJSON('seasons.json');
+      const list = Array.isArray(data && data.seasons)
+        ? data.seasons.filter(function (s) { return s && typeof s.id === 'string' && HC.SEASON_RE.test(s.id); })
+        : [];
+      if (list.length) {
+        return {
+          default: typeof data.default === 'string' && list.some(function (s) { return s.id === data.default; }) ? data.default : list[0].id,
+          seasons: list,
+        };
+      }
+    } catch (err) {}
+    return { default: HC.DEFAULT_SEASON, seasons: [{ id: HC.DEFAULT_SEASON, name: '크리스마스', emoji: '🎄' }] };
+  };
+
+  /* list.txt — "#" 주석과 빈 줄은 무시. index | title | duration | youtube_id | local_file */
+  HC.parseSongList = function (text) {
+    const out = [];
+    String(text || '').split(/\r?\n/).forEach(function (line) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.charAt(0) === '#') return;
+      const parts = trimmed.split('|').map(function (s) { return s.trim(); });
+      if (parts.length < 4) return;
+      const title = parts[1] || '';
+      if (!title) return;
+      const idx = parseInt(parts[0], 10);
+      out.push({
+        index: Number.isFinite(idx) ? idx : out.length + 1,
+        title: title,
+        duration: parts[2] || '',
+        youtubeId: parts[3] || '',
+        localFile: parts[4] || '',
+      });
+    });
+    return out;
+  };
+
+  const songCache = {};
+  HC.loadSongList = async function (season) {
+    if (songCache[season]) return songCache[season];
+    try {
+      const res = await fetch(HC.url(season + '/song/list.txt'), { cache: 'no-cache' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const tracks = HC.parseSongList(await res.text());
+      songCache[season] = tracks;
+      return tracks;
+    } catch (err) {
+      console.warn('[HC] song list load failed:', season, err);
+      return [];
+    }
+  };
+
+  HC.loadBackgroundManifest = async function (season) {
+    const fallback = { season: season, default: '0.png', files: ['0.png'] };
+    try {
+      const data = await HC.fetchJSON(season + '/background/manifest.json');
+      const files = Array.isArray(data && data.files)
+        ? data.files.filter(function (f) { return typeof f === 'string' && f.length <= 120 && !/[\/\\]/.test(f); })
+        : [];
+      if (!files.length) return fallback;
+      const def = typeof data.default === 'string' && files.indexOf(data.default) >= 0 ? data.default : files[0];
+      return { season: season, default: def, files: files };
+    } catch (err) {
+      console.warn('[HC] background manifest load failed:', season, err);
+      return fallback;
+    }
+  };
+
+  HC.backgroundUrl = function (season, file) {
+    return HC.url(season + '/background/' + encodeURIComponent(file));
+  };
+
+  HC.musicUrl = function (season, file) {
+    return HC.url(season + '/music/' + encodeURIComponent(file));
+  };
+
+  /* "아티스트 - 곡명" → { artist, song } */
+  HC.splitTrackTitle = function (title) {
+    const t = String(title || '');
+    const i = t.indexOf(' - ');
+    if (i > 0) return { artist: t.slice(0, i).trim(), song: t.slice(i + 3).trim() };
+    return { artist: '', song: t };
+  };
+
+  /* ── Soft-delete / admin payload helpers ──────────────────────────────── */
+  HC.softDeletePayload = function (uid, now) {
+    const t = now || Date.now();
+    return { deleted: true, deletedAt: t, deletedBy: uid || 'admin' };
+  };
+  HC.restorePayload = function (uid, now) {
+    const t = now || Date.now();
+    return { deleted: false, restoredAt: t, restoredBy: uid || 'admin' };
+  };
+  HC.editPayload = function (uid, now, name, text) {
+    const n = String(name || '').trim();
+    const t = String(text || '').trim();
+    const ts = now || Date.now();
+    return { name: n, nameKey: n.toLowerCase(), text: t, editedAt: ts, editedBy: uid || 'admin' };
+  };
+  HC.banPayload = function (uid, ip, banned, now) {
+    const ts = now || Date.now();
+    const payload = { banned: !!banned, ip: HC.sanitizeIp(ip), updatedAt: ts, updatedBy: uid || 'admin' };
+    if (banned) payload.bannedAt = ts;
+    return payload;
+  };
+
+  /* ── Time formatting ──────────────────────────────────────────────────── */
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  HC.pad2 = pad2;
+  HC.fmtDateTime = function (ts) {
+    if (!ts) return '';
+    const d = new Date(Number(ts));
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '. ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  };
+  HC.fmtClock = function (ts) {
+    if (!ts) return '';
+    const d = new Date(Number(ts));
+    if (isNaN(d.getTime())) return '';
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+  };
+  HC.relTime = function (ts) {
+    if (!ts) return '';
+    const diff = Date.now() - Number(ts);
+    if (diff < 60e3) return '방금 전';
+    if (diff < 3600e3) return Math.floor(diff / 60e3) + '분 전';
+    if (diff < 86400e3) return Math.floor(diff / 3600e3) + '시간 전';
+    if (diff < 7 * 86400e3) return Math.floor(diff / 86400e3) + '일 전';
+    return HC.fmtDateTime(ts);
+  };
+
+  /* ── Toast ────────────────────────────────────────────────────────────── */
+  HC.toast = function (message, kind) {
+    let host = document.querySelector('.toast-host');
+    if (!host) {
+      host = document.createElement('div');
+      host.className = 'toast-host';
+      document.body.appendChild(host);
+    }
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = String(message);
+    host.appendChild(el);
+    setTimeout(function () {
+      el.classList.add('out');
+      setTimeout(function () { el.remove(); }, 320);
+    }, 2600);
+  };
+
+  /* ── Web Audio: bubble-pop sound (autoplay locked → no-op) ────────────── */
+  HC.createSoundKit = function () {
+    let ctx = null;
+    function ensure() {
+      const AC = global.AudioContext || global.webkitAudioContext;
+      if (!AC) return null;
+      if (!ctx) {
+        try { ctx = new AC(); } catch (_) { ctx = null; }
+      }
+      return ctx;
+    }
+    function unlock() {
+      const c = ensure();
+      if (c && c.state === 'suspended' && typeof c.resume === 'function') {
+        const p = c.resume();
+        if (p && p.catch) p.catch(function () {});
+      }
+    }
+    function pop() {
+      const c = ensure();
+      if (!c || c.state !== 'running') return false;
+      try {
+        const t0 = c.currentTime;
+        const o1 = c.createOscillator();
+        const g1 = c.createGain();
+        o1.type = 'sine';
+        o1.frequency.setValueAtTime(480, t0);
+        o1.frequency.exponentialRampToValueAtTime(1250, t0 + 0.09);
+        g1.gain.setValueAtTime(0.0001, t0);
+        g1.gain.exponentialRampToValueAtTime(0.24, t0 + 0.02);
+        g1.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+        o1.connect(g1);
+        g1.connect(c.destination);
+        o1.start(t0);
+        o1.stop(t0 + 0.26);
+
+        const t1 = t0 + 0.09;
+        const o2 = c.createOscillator();
+        const g2 = c.createGain();
+        o2.type = 'triangle';
+        o2.frequency.setValueAtTime(720, t1);
+        o2.frequency.exponentialRampToValueAtTime(1680, t1 + 0.07);
+        g2.gain.setValueAtTime(0.0001, t1);
+        g2.gain.exponentialRampToValueAtTime(0.15, t1 + 0.015);
+        g2.gain.exponentialRampToValueAtTime(0.0001, t1 + 0.2);
+        o2.connect(g2);
+        g2.connect(c.destination);
+        o2.start(t1);
+        o2.stop(t1 + 0.22);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return { unlock: unlock, pop: pop, state: function () { return ctx ? ctx.state : 'none'; } };
+  };
+
+  HC.debounce = function (fn, ms) {
+    let timer = null;
+    return function () {
+      const args = arguments;
+      const self = this;
+      clearTimeout(timer);
+      timer = setTimeout(function () { fn.apply(self, args); }, ms);
+    };
+  };
+})(window);

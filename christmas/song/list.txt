@@ -1,0 +1,54 @@
+# Holiday-Celebrate · christmas song list (chronological order)
+# Format: index | title | duration | youtube_id | local_file (optional, relative to christmas/music/)
+01 | Mariah Carey - All I Want for Christmas Is You | 4:02 | fRyhqobl0sk |
+02 | Wham! - Last Christmas | 4:23 | GJvGf_ifiKw |
+03 | Ariana Grande - Santa Tell Me | 3:24 | jnXxxKZ57Tw |
+04 | Gwen Stefani - You Make It Feel Like Christmas (feat. Blake Shelton) | 2:35 | uA4STm4hx7Q |
+05 | Boyzone - What Christmas Means To Me | 2:39 | Jmvq8KBZzLk |
+06 | Ava Max - Christmas Without You | 2:50 | L1KEJzfsQEY |
+07 | Taylor Swift - Christmas Tree Farm | 3:49 | Ag_WfoNgwac |
+08 | Tori Kelly - 25th | 3:47 | RqY6N-0F2KE |
+09 | Glee Cast - Feliz Navidad | 2:54 | 5VgqdGX26vs |
+10 | Michael Bolton - Santa Claus Is Coming to Town | 4:07 | wAhyeUxk8iQ |
+11 | 98 Degrees - Run Rudolph Run | 3:24 | tUmNaRwJ9fU |
+12 | Lukas Graham - HERE (For Christmas) | 4:01 | iBcT8tTOgE4 |
+13 | Sia - Snowman | 2:46 | ZSRzCbpIxZo |
+14 | Taylor Swift - Lover (Remix) [feat. Shawn Mendes] | 3:42 | GCEljC8gZbU |
+15 | Ne-Yo - It's For Everybody | 3:58 | Yu4O9C76GtE |
+16 | Jonas Brothers - Like It's Christmas | 3:22 | d_Bb8wRx_T4 |
+17 | Alessia Cara - Make It To Christmas | 3:32 | QLrmP9GBd3c |
+18 | Why Don't We - With You This Christmas | 2:27 | CaooTrfw_xI |
+19 | Liam Payne - All I Want (For Christmas) | 3:02 | rPuMNr9hTZ4 |
+20 | The Vamps - Jingle Bell Rock | 2:16 | Macx3Ujwo6U |
+21 | Why Don't We - Hey Good Lookin | 2:11 | OcDsDBMJ_XE |
+22 | Bebe Rexha - Count on Christmas | 3:00 | rV7X4kyD48o |
+23 | John Legend - Bring Me Love | 3:22 | rp7Y0XumBN8 |
+24 | Connie Talbot - Merry Christmas Everybody | 3:33 | rsKeQoLzx2Q |
+25 | Human Nature - Sleigh Ride (feat. Jessica Mauboy) | 3:03 | V-fVBRv8VFY |
+26 | Sia - Santa's Coming for Us | 3:27 | l8JSq9BJwM8 |
+27 | Jamie Cullum - Turn On The Lights | 4:15 | aJNwmivj-IE |
+28 | Mel And Kim - Rockin' Around The Christmas Tree | 3:44 | VVZeJQ-D_E0 |
+29 | Natasha Bedingfield - Shake Up Christmas 2011 (Official Coca-Cola Christmas Song) | 3:47 | O_DnyvNg-Vg |
+30 | Tobymac - Light Of Christmas (feat. Owl City) | 3:45 | PpCHpoflMAA |
+31 | Carly Rae Jepsen - It's Not Christmas Till Somebody Cries | 2:53 | HdXWvzEfh1A |
+32 | Echosmith - Happy Xmas (War Is Over) [feat. Hunter Hayes] | 4:29 | Ql8zuDsKEtw |
+33 | Jewel - Let It Snow! Let It Snow! Let It Snow! | 2:23 | CCDQVZZCmtI |
+34 | Train - This Christmas | 3:27 | 1HdQlU9vWgE |
+35 | Band Of Merrymakers - Must Be Christmas | 3:43 | cW9R7ci9HF0 |
+36 | Robbie Williams - Christmas (Baby Please Come Home) (feat. Bryan Adams) | 2:44 | TPwahPbc-Vc |
+37 | Chris Young - Christmas (Baby Please Come Home) | 2:44 | 5FegpqK8rsU |
+38 | Band Aid 20 - Do They Know It's Christmas? | 3:43 | XsCbFpn7fDo |
+39 | The Maine - Ho Ho Hopefully | 3:37 | 2bHmVkMIarc |
+40 | Coldplay - Christmas Lights | 4:03 | ptfBPEQZQAg |
+41 | Chris Young - Silent Night (feat. Boyz II Men) | 4:05 | _O62HYnhwnA |
+42 | Straight No Chaser - Text Me Merry Christmas (feat. Kristen Bell) | 2:41 | UZacLm-SgpI |
+43 | The Pogues - Fairytale of New York (feat. Kirsty MacColl) | 4:33 | iIDvmO4JB_o |
+44 | Pentatonix - O Come, All Ye Faithful | 3:36 | pAPGiY0FHHU |
+45 | Rascal Flatts - Someday At Christmas | 3:15 | 4AvL22KDmXA |
+46 | Kylie Minogue - Santa Baby | 3:23 | CEI4it_hUwM |
+47 | Idina Menzel - Baby It's Cold Outside (with Michael Buble) | 2:47 | IJpeLGzJBGo |
+48 | Lea Michele - Christmas in New York | 3:16 | RIC4k-xlqd0 |
+49 | Rod Stewart - Red-Suited Super Man (feat. Trombone Shorty) | 3:09 | 5VbwkMZ0Jc4 |
+50 | Kelly Clarkson - Underneath the Tree | 3:51 | YfF10ow4YEo |
+51 | Leona Lewis - Winter Wonderland | 2:25 | p0SKJF7ljfQ |
+52 | Four Year Strong - Somewhere in My Memory | 2:30 | kr_DqyrU6aA |

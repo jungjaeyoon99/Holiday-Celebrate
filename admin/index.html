@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#fff8ee" />
+<meta name="robots" content="noindex" />
+<title>관리자 · Holiday-Celebrate</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
+<link rel="stylesheet" href="../css/base.css" />
+<link rel="stylesheet" href="../css/admin.css" />
+</head>
+<body class="admin-page">
+
+<!-- ── 로그인 ──────────────────────────────────────────────────────────── -->
+<div class="login-wrap" id="loginView">
+  <form class="card login-card" id="loginForm" autocomplete="on">
+    <div class="login-emoji" aria-hidden="true">🎄</div>
+    <h1>Holiday-Celebrate</h1>
+    <p class="login-sub">관리자 콘솔 · 이메일과 비밀번호로 로그인하세요.</p>
+    <div class="notice danger" id="configError" hidden>
+      Firebase 설정을 불러오지 못했습니다. <code>firebase-config.js</code> 와 인터넷 연결을 확인해 주세요.
+    </div>
+    <label class="field">
+      <span>이메일</span>
+      <input type="email" id="emailInput" name="email" autocomplete="username" placeholder="admin@example.com" required />
+    </label>
+    <label class="field">
+      <span>비밀번호</span>
+      <input type="password" id="passwordInput" name="password" autocomplete="current-password" placeholder="비밀번호" required />
+    </label>
+    <button class="btn primary" id="loginBtn" type="submit">로그인</button>
+    <div class="login-msg" id="loginMsg" role="alert" aria-live="polite"></div>
+  </form>
+  <div class="login-links">
+    <a href="../">← 학생 페이지</a><span class="sep">|</span><a href="../front/">전자칠판 →</a>
+  </div>
+</div>
+
+<!-- ── 권한 없음 ───────────────────────────────────────────────────────── -->
+<div class="deny-wrap" id="denyView" hidden>
+  <div class="card deny-card">
+    <div class="deny-emoji" aria-hidden="true">🚫</div>
+    <h1>관리자 권한이 없습니다</h1>
+    <p>이 계정은 관리자로 지정되지 않았어요.<br />
+      Firebase Console → Realtime Database → 데이터 탭에서 아래 UID 를
+      <code>roles/{UID} = "admin"</code> 으로 추가해 주세요.</p>
+    <p class="uid-line">내 UID <code id="denyUid">—</code></p>
+    <div class="btn-row center">
+      <button class="btn ghost" id="denySignOutBtn" type="button">로그아웃</button>
+      <a class="btn ghost" href="../">학생 페이지</a>
+    </div>
+  </div>
+</div>
+
+<!-- ── 대시보드 ────────────────────────────────────────────────────────── -->
+<div class="admin-shell" id="adminView" hidden>
+  <header class="admin-top">
+    <div class="admin-brand">
+      <span aria-hidden="true">🎄</span>
+      <span class="ab-name">Holiday-Celebrate</span>
+      <span class="ab-tag">ADMIN</span>
+    </div>
+    <div class="admin-top-right">
+      <a class="btn ghost sm" href="../">학생 페이지 ↗</a>
+      <a class="btn ghost sm" href="../front/">전자칠판 ↗</a>
+      <span class="who" id="whoEmail">—</span>
+      <button class="btn ghost sm" id="signOutBtn" type="button">로그아웃</button>
+    </div>
+  </header>
+
+  <main class="admin-grid">
+
+    <!-- 1. 음악 제어 -->
+    <section class="card admin-sec" id="secMusic" aria-labelledby="hMusic">
+      <div class="sec-head">
+        <h2 id="hMusic">🎵 음악 제어</h2>
+        <span class="sec-sub" id="musicStatePill">—</span>
+      </div>
+      <div class="music-now">
+        <div class="mn-index" id="musicIndex">— / —</div>
+        <div class="mn-title" id="musicTitle">—</div>
+        <div class="mn-artist" id="musicArtist">—</div>
+      </div>
+
+      <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="재생 모드">
+        <button class="mode-btn active" id="modeList" type="button" role="radio" aria-checked="true" data-mode="list">🎵 플레이리스트 <small>list.txt · 52곡</small></button>
+        <button class="mode-btn" id="modeEmbed" type="button" role="radio" aria-checked="false" data-mode="embed">▶ 단일 YouTube 임베드</button>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn ghost" id="musicPrev" type="button">⏮ 이전</button>
+        <button class="btn primary" id="musicToggle" type="button">▶ 재생</button>
+        <button class="btn ghost" id="musicNext" type="button">다음 ⏭</button>
+        <button class="btn ghost sm" id="musicRestart" type="button">↺ 처음부터</button>
+      </div>
+      <p class="hint" id="transportHint" hidden></p>
+
+      <label class="field">
+        <span>음량 <b id="musicVolOut">70%</b></span>
+        <input type="range" id="musicVol" min="0" max="100" step="1" value="70" class="vol-slider" />
+      </label>
+
+      <div id="listModePanel" class="mode-panel">
+        <label class="field">
+          <span>곡 선택 <small id="musicTrackCount"></small></span>
+          <select id="musicSelect"></select>
+        </label>
+        <p class="hint">플레이리스트는 52곡을 시간순으로 <b>전체 반복(loop all)</b> 재생해요. 곡이 끝나면 다음 곡으로 자동으로 넘어갑니다.</p>
+      </div>
+
+      <div id="embedModePanel" class="mode-panel" hidden>
+        <label class="field">
+          <span>YouTube 주소 또는 영상 ID <small>(watch · youtu.be · embed · shorts 모두 가능)</small></span>
+          <input type="text" id="embedVideoInput" maxlength="200" placeholder="https://www.youtube.com/watch?v=q-ZFpbrokMg" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>표시할 제목 <small>(비워 두면 YouTube 제목을 자동으로 가져와요)</small></span>
+          <input type="text" id="embedTitleInput" maxlength="120" placeholder="예: 캐럴 모음 · 편안한 크리스마스 음악" />
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="embedLoopCheck" checked />
+          <span>영상이 끝나면 처음부터 다시 반복 (loop)</span>
+        </label>
+        <button class="btn primary" id="embedApplyBtn" type="button">임베드 적용 · 저장</button>
+        <p class="hint">한 영상만 계속 재생합니다. ▶ 재생/⏸ 일시정지 · 음량 · ↺ 처음부터는 위 공통 버튼을 사용하고, 이전/다음 곡은 플레이리스트 모드에서만 동작해요.</p>
+      </div>
+    </section>
+
+    <!-- 2. 배경 제어 -->
+    <section class="card admin-sec" id="secBackground" aria-labelledby="hBg">
+      <div class="sec-head">
+        <h2 id="hBg">🖼️ 배경 제어</h2>
+        <span class="sec-sub" id="bgCounter">—</span>
+      </div>
+      <div class="bg-preview"><img id="bgPreview" alt="현재 배경 미리보기" /></div>
+      <div class="btn-row">
+        <button class="btn ghost" id="bgPrev" type="button">← 이전 배경</button>
+        <button class="btn ghost" id="bgNext" type="button">다음 배경 →</button>
+      </div>
+      <p class="hint">전자칠판 배경이 실시간으로 바뀌어요. 파일은 <code>{시즌}/background/</code> 와 <code>manifest.json</code> 으로 관리됩니다.</p>
+    </section>
+
+    <!-- 3. 시즌 설정 -->
+    <section class="card admin-sec" id="secSeason" aria-labelledby="hSeason">
+      <div class="sec-head">
+        <h2 id="hSeason">📅 시즌 설정</h2>
+        <span class="sec-sub" id="seasonCurrent">현재: —</span>
+      </div>
+      <label class="field">
+        <span>시즌 선택</span>
+        <select id="seasonSelect"></select>
+      </label>
+      <label class="field">
+        <span>또는 직접 입력 <small>(영문 소문자·숫자·-·_ , 최대 24자)</small></span>
+        <input type="text" id="seasonCustom" maxlength="24" placeholder="christmas" />
+      </label>
+      <button class="btn primary" id="seasonSave" type="button">시즌 저장</button>
+      <p class="hint">시즌을 바꾸면 배경 세트·곡 목록·메모/이모지 필터가 함께 바뀝니다. 새 시즌은 <code>{시즌}/background/manifest.json</code>, <code>{시즌}/song/list.txt</code> 를 만들고 루트 <code>seasons.json</code> 에 추가하세요.</p>
+    </section>
+
+    <!-- 4. 이모지 설정 -->
+    <section class="card admin-sec" id="secEmoji" aria-labelledby="hEmoji">
+      <div class="sec-head">
+        <h2 id="hEmoji">😊 이모지 설정</h2>
+        <span class="sec-sub" id="emojiCount">—</span>
+      </div>
+      <p class="hint">학생 화면 하단에는 여기서 켠 이모지만 보여요. 버튼을 눌러 켜고 끄세요.</p>
+      <div class="emoji-grid" id="emojiGrid"></div>
+      <div class="inline-add">
+        <input type="text" id="emojiCustomInput" maxlength="16" placeholder="직접 추가 (예: 🍭)" aria-label="직접 추가할 이모지" />
+        <button class="btn ghost sm" id="emojiAddBtn" type="button">추가</button>
+      </div>
+      <div class="emoji-preview" id="emojiPreview" aria-label="사용 중인 이모지"></div>
+      <button class="btn primary" id="emojiSave" type="button">이모지 설정 저장</button>
+    </section>
+
+    <!-- 5. 메모 제한 -->
+    <section class="card admin-sec" id="secLimits" aria-labelledby="hLimits">
+      <div class="sec-head">
+        <h2 id="hLimits">📝 메모 제한</h2>
+      </div>
+      <label class="field">
+        <span>IP당 최대 메모 수 <small>(0 = 무제한)</small></span>
+        <input type="number" id="limitIp" min="0" max="10000" step="1" value="0" inputmode="numeric" />
+      </label>
+      <label class="field">
+        <span>이름당 최대 메모 수 <small>(0 = 무제한 · 대소문자·앞뒤 공백 무시)</small></span>
+        <input type="number" id="limitName" min="0" max="10000" step="1" value="0" inputmode="numeric" />
+      </label>
+      <button class="btn primary" id="limitsSave" type="button">제한 저장</button>
+      <p class="hint">학생 화면에서 남은 개수를 안내하고 전송을 막아요. 차단과 길이 제한은 DB 규칙에서도 강제됩니다.</p>
+    </section>
+
+    <!-- 6. 학생 메모 관리 -->
+    <section class="card admin-sec wide" id="secNotes" aria-labelledby="hNotes">
+      <div class="sec-head">
+        <h2 id="hNotes">💬 학생 메모 관리</h2>
+        <span class="sec-sub" id="notesSummary">—</span>
+      </div>
+      <div class="notes-toolbar">
+        <label class="field inline">
+          <span>시즌</span>
+          <select id="notesSeasonSelect"></select>
+        </label>
+        <div class="filter-tabs" id="notesFilterTabs" role="tablist" aria-label="메모 필터">
+          <button class="tab active" type="button" data-filter="all">전체</button>
+          <button class="tab" type="button" data-filter="active">활성</button>
+          <button class="tab" type="button" data-filter="deleted">삭제됨</button>
+        </div>
+        <input type="search" class="search" id="notesSearch" placeholder="이름 · IP · 내용 검색" aria-label="메모 검색" />
+      </div>
+      <div class="notes-list" id="notesList"></div>
+    </section>
+
+    <!-- 7. IP 차단 목록 · 접속 기록 -->
+    <section class="card admin-sec wide" id="secBans" aria-labelledby="hBans">
+      <div class="sec-head">
+        <h2 id="hBans">🚫 IP 차단 목록 · 접속 기록</h2>
+        <span class="sec-sub" id="banCount">—</span>
+      </div>
+      <div class="bans-grid">
+        <div class="bans-col">
+          <h3>IP 차단 목록</h3>
+          <div class="ban-list" id="banList"></div>
+        </div>
+        <div class="bans-col">
+          <div class="logs-head">
+            <h3>최근 접속 기록</h3>
+            <label class="field inline small">
+              <span>시즌</span>
+              <select id="logSeasonSelect"></select>
+            </label>
+          </div>
+          <div class="log-list" id="logList"></div>
+          <p class="hint">최근 50건 표시 · 학생 페이지 접속 시 기록된 IP 입니다. (메모·이모지의 IP 는 각 항목에 표시돼요)</p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<div class="toast-host" aria-live="polite"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/admin.js"></script>
+</body>
+</html>

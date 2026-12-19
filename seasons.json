@@ -1,0 +1,10 @@
+{
+  "default": "christmas",
+  "seasons": [
+    {
+      "id": "christmas",
+      "name": "크리스마스",
+      "emoji": "🎄"
+    }
+  ]
+}

@@ -1,1 +1,272 @@
-# Holiday-Celebrate
+# 🎄 Holiday-Celebrate — `hc.jjy0205.site`
+
+> 교실 전자칠판에 학생 메모와 이모지가 실시간으로 떠오르고, 배경과 음악을 함께 즐기는 크리스마스 보드.
+> 정적 사이트(GitHub Pages) + Firebase(Auth / Realtime Database)로 동작합니다.
+
+- **학생 페이지**: <https://hc.jjy0205.site/>
+- **전자칠판 (전체 화면)**: <https://hc.jjy0205.site/front/>
+- **관리자 콘솔**: <https://hc.jjy0205.site/admin/>
+- **저장소**: <https://github.com/jungjaeyoon99/Holiday-Celebrate>
+- **Firebase 프로젝트**: `holiday-celebrate` (`firebase-config.js` 에 연결됨)
+
+### 현재 연결 상태
+| 항목 | 상태 |
+| --- | --- |
+| GitHub Pages (`main` / root) | ⬜ **Jaeyun 이 직접 켜야 함** — Settings → Pages → `main` / `/ (root)` · Custom domain `hc.jjy0205.site` |
+| DNS (`hc.jjy0205.site`) | ⬜ `jungjaeyoon99.github.io` 로 CNAME 레코드 필요 (기존 `jjy0205.site` 와 같은 방식) |
+| Firebase 프로젝트 | ✅ `holiday-celebrate` (`firebase-config.js` 에 연결됨) |
+| Firebase Auth 이메일/비밀번호 | ⬜ Console 에서 사용 설정 필요 |
+| Realtime Database 규칙 게시 | ⬜ **Console 에 `database.rules.json` 붙여넣고 게시** (게시 전에는 모든 접근 401/거부) |
+| 관리자 지정 | ⬜ Console → 데이터 탭에서 `roles/{내 UID} = "admin"` 직접 추가 (앱에서는 변경 불가) |
+| 곡 목록 (`christmas/song/list.txt`) | ✅ 52곡 (시간순) · **YouTube 공식 오디오 스트리밍 전용** (GitHub 파일 용량 제한 때문에 mp3 업로드 안 함) · 52곡 모두 oEmbed 임베드 가능 확인 |
+| 단일 YouTube 임베드 모드 | ✅ 관리자 콘솔에서 **플레이리스트 ↔ 단일 임베드** 전환 가능 (기본 `q-ZFpbrokMg` · 주소/ID 입력 · 제목 자동 조회 · loop) |
+| 배경 (`christmas/background/`) | ✅ 14장 (`0.png` ~ `13.png`, `manifest.json`) — 원본 파일은 수정하지 않음 |
+
+---
+
+## 0. 백업 (변경 전 스냅숏)
+
+- **git 태그 `backup-initial-20261219`** → 변경 전 `main` 커밋 `63335be` (`Create 0`).
+- 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
+- 되돌리기: `git checkout backup-initial-20261219` 또는 `git reset --hard backup-initial-20261219`
+
+---
+
+## 1. 폴더 구조
+
+```
+.
+├── index.html                 학생 페이지 (메모 보내기 · 이모지 반응 · 지금 나오는 노래)
+├── front/index.html           전자칠판 (전체 화면 배경 · 메모 말풍선 · 떠오르는 이모지 · 플레이어)
+├── admin/index.html           관리자 콘솔 (로그인 · 음악/배경/시즌/이모지/제한/메모/차단)
+├── css/
+│   ├── base.css               공통 토큰 · 버튼 · 입력 · 카드 · 토스트
+│   ├── student.css            학생 페이지
+│   ├── front.css              전자칠판 (리퀴드 글래스 플레이어 · 말풍선 · 이모지)
+│   └── admin.css              관리자 콘솔
+├── js/
+│   ├── common.js              공통 (Firebase 초기화, escaping, 시즌/곡/배경 로더, IP·ipKey,
+│   │                          soft-delete payload, 토스트, Web Audio 팝 사운드)
+│   ├── student.js             학생 페이지 로직
+│   ├── front.js               전자칠판 로직 (YouTube IFrame API + 로컬 오디오, Web Audio)
+│   └── admin.js               관리자 콘솔 로직
+├── firebase-config.js         Firebase 웹 앱 구성 (window.FIREBASE_CONFIG) + IP 조회 주소
+├── firebase-config.example.js 설정 예시 (키 없이)
+├── database.rules.json        Realtime Database 보안 규칙 (그대로 Console 에 게시)
+├── seasons.json               사용 가능한 시즌 목록 (christmas)
+├── christmas/
+│   ├── background/            배경 이미지 14장 + manifest.json (자연 숫자 순)
+│   ├── song/list.txt          곡 목록 52곡 (시간순 · index | title | duration | youtube_id | local_file)
+│   └── music/0                (기존 파일 그대로 — mp3 는 여기에 추가)
+├── CNAME                      hc.jjy0205.site
+├── .nojekyll                  GitHub Pages Jekyll 비활성화
+└── robots.txt                 /admin/ 크롤링 차단
+```
+
+---
+
+## 2. 시작하기 (Jaeyun 이 Firebase Console 에서 할 일)
+
+1. **Authentication → Sign-in method → 이메일/비밀번호** 사용 설정
+2. **Authentication → Users → 사용자 추가** 로 관리자 이메일/비밀번호 계정 만들기 → UID 복사
+3. **Realtime Database → 규칙** 에 `database.rules.json` 내용을 그대로 붙여넣고 **게시**
+4. **Realtime Database → 데이터** 탭에서 아래처럼 관리자 UID 를 직접 추가 (콘솔은 규칙을 우회):
+   ```json
+   { "roles": { "<관리자 UID>": "admin" } }
+   ```
+5. **GitHub → Settings → Pages**: Source `Deploy from a branch` → `main` / `/ (root)` · Custom domain `hc.jjy0205.site` (DNS CNAME → `jungjaeyoon99.github.io`)
+6. https://hc.jjy0205.site/admin/ 접속 → 로그인 → 대시보드 확인
+
+> 규칙을 게시하기 전에는 Realtime Database 가 401 을 돌려주므로 사이트가 동작하지 않습니다.
+> `firebase-config.js` 가 없거나 값이 비면 앱은 안내 문구만 표시합니다.
+
+### 처음 한 번 추천하는 설정
+- **음악 제어** 에서 곡을 고르고 ▶ 재생 → 전자칠판(`/front`)에 노래가 나옵니다.
+- **배경 제어** 에서 14장 중 원하는 배경을 고릅니다. (`0.png` 가 기본)
+- **이모지 설정** · **메모 제한** 은 기본값(이모지 8종 · 제한 0=무제한)으로 바로 쓸 수 있어요.
+
+---
+
+## 3. 화면별 기능
+
+### 학생 페이지 — `/`
+- **지금 흐르는 노래**: `settings/player` 와 `list.txt` 를 읽어 곡명·아티스트·재생/일시정지 표시
+  - 관리자가 **단일 YouTube 임베드 모드**로 바꿔 두면 그 영상의 `embedTitle`(없으면 `YouTube Embed (<id>)`)을 표시합니다
+- **메모 보내기 (로그인 없이)**: 이름(최대 30자) + 메모(최대 500자, 글자 수 카운터)
+  - 접속 시 공개 IP 를 조회(`api.ipify.org`, 실패 시 `api64.ipify.org`, 둘 다 실패하면 `unknown`)해
+    `visitorLogs/{시즌}` 에 1회 기록 (한 세션에 시즌별 1번)
+  - 메모 전송 시 `notes/{시즌}` 에 `name · nameKey · text · ip · ipKey · createdAt · deleted:false` 저장
+  - **IP 차단** (`ipBans/{ipKey}.banned === true`) → 입력 폼 상단 차단 안내 + 전송 버튼·이모지 비활성화
+  - **IP당 최대 메모 수** (`settings/limits/maxNotesPerIp`, 0=무제한) → 현재 시즌의 삭제되지 않은 메모를 세어 초과 시 안내
+  - **이름당 최대 메모 수** (`settings/limits/maxNotesPerName`, 0=무제한) → 앞뒤 공백 제거 + 소문자(`nameKey`)로 비교
+  - 남은 개수는 입력 폼 아래에 `이 IP 메모 2/3개 남음 · 이름당 최대 5개` 처럼 표시
+- **이모지 반응 바 (화면 하단 고정)**: 관리자가 켠 `settings/allowedEmojis` 만 버튼으로 표시 (키보드 입력 없음)
+  - 누르면 `emojis/{시즌}` 에 `{emoji, ip, ipKey, createdAt, deleted:false}` 추가, **500ms 쿨다운**
+- 오른쪽 위 아주 작은 `front | admin` 링크
+
+### 전자칠판 — `/front/`
+- **전체 화면 100vw×100vh**, `100vh` 고정. 배경은 `{시즌}/background/manifest.json` 의 순서대로 표시, 관리자가 바꾸면 1.5초 크로스페이드
+- **음악 재생 (YouTube 전용 스트리밍 · 개입 없는 연속 재생)**: `{시즌}/song/list.txt` 를 시간순으로 읽어 **전체 반복**
+  - 52곡 모두 **YouTube 공식 오디오/토픽 영상**을 `youtube_id` 로 **YouTube IFrame Player API** 재생 (mp3 업로드는 하지 않음)
+  - `settings/player` (`trackIndex`, `isPlaying`, `volume`, `command`, `commandSeq`) 를 실시간 구독해 `/admin` 과 동기화
+  - **곡이 끝나면**(`ENDED`) `loadVideoById` 로 다음 곡을 직접 재생 (YouTube 자동재생 목록·추천 UI 를 쓰지 않음)
+  - **`onError`(2 · 5 · 100 · 101 · 150)**: 해당 곡을 콘솔에 기록(`YouTube error … — skipping track`)하고 **0.5초 뒤 다음 곡으로 자동 스킵**. 연속 3회(또는 전곡 수) 실패하면 무한 스킵 루프를 멈추고 안내 문구를 띄웁니다
+  - **워치독 타이머**(2초 간격): 재생 중인데 상태가 `UNSTARTED`/`CUED`/`BUFFERING` 에 14초 넘게 머물거나 `currentTime` 이 멈추면 `playVideo()` 를 **1회만** 재시도 → 8초 뒤에도 멈춰 있으면 다음 곡으로 자동 스킵 (오디오 잠금이 풀린 뒤에만 동작)
+  - **`PAUSED` 가 의도치 않게 발생**하면(관리자 일시정지가 아닐 때) 최대 **3회**까지 간격을 늘려 가며 부드럽게 재개를 시도하고, 그래도 안 되면 멈춥니다
+  - `playerVars`: `autoplay:1, controls:0, rel:0, modestbranding:1, playsinline:1, disablekb:1, fs:0, iv_load_policy:3, origin`(http/https 인 경우만)
+  - 브라우저 자동재생이 막혀 있으면 **“👆 화면을 누르면 음악이 시작됩니다”** 배지를 띄우고, 화면을 누르면 재생 시작 (Web Audio 도 함께 잠금 해제)
+  - 곡이 끝나면 다음 곡으로 자동 넘어감. **같은 브라우저에서 `/admin` 에 로그인해 관리자 권한이 있으면** 자동 넘김도 DB(`settings/player`)에 기록되어 학생 페이지·관리자 화면과 계속 같은 곡을 가리킴
+  - `list.txt` 의 `local_file` 칸에 파일명을 적으면 그 곡은 `{시즌}/music/{파일}` 로컬 `<audio>` 로 먼저 재생되고, 파일이 없거나 오류가 나면 같은 곡을 YouTube 로 자동 폴백 (지금은 전부 비어 있어 YouTube 로 재생)
+  - **단일 YouTube 임베드 모드** (`settings/player.mode === "embed"`): `embedVideoId` 영상 하나를 YouTube IFrame API 로 계속 재생합니다. `isPlaying`·`volume`·`embedLoop`(끝나면 같은 영상을 다시 `loadVideoById` 로 반복, 끄면 정지)·`restart` 를 그대로 따르고, 멈춤/오류 시 같은 영상을 최대 3회 다시 불러오기를 시도합니다. 재생 중에도 `0.png` 배경은 전체 화면 그대로 유지되고 메모·이모지도 그대로 떠요. 관리자가 `list` 로 되돌리면 52곡 플레이리스트로 바로 이어서 재생됩니다
+- **학생 메모**: `notes/{시즌}` 에서 `deleted !== true` 인 최근 메모를 좌우 열에 말풍선으로 표시 (열당 최대 4개, 오래된 것부터 정리)
+  - 새 메모가 오면 **팝인 애니메이션 + Web Audio 로 합성한 “뽀글” 팝 사운드** (오디오 잠금 상태면 조용히 넘어감)
+  - 관리자가 편집하면 말풍선 내용이 바로 갱신, 삭제하면 사라짐
+- **떠오르는 이모지**: `emojis/{시즌}` 에 새로 추가된 이모지가 화면 아래에서 위로 살랑이며 떠오르며 사라짐 (최대 48개 동시)
+- **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
+  - **관리자로 로그인된 화면**에서는 버튼·음량이 DB(`settings/player`)에 기록되어 전체에 반영
+  - 로그인 안 된 화면에서는 **그 화면에서만** 조절됨 (DB 는 건드리지 않음 → 학생이 음악/배경을 가로챌 수 없음)
+- 오른쪽 위 아주 작은 `home | admin` 링크
+
+### 관리자 콘솔 — `/admin/`
+- 이메일/비밀번호 로그인 → `roles/{uid} === 'admin'` 확인
+  - 관리자가 아니면 **“관리자 권한이 없습니다”** + 내 UID + 로그아웃 버튼
+- 대시보드 7개 섹션 (데스크톱 2열 · 모바일 1열):
+  1. **🎵 음악 제어** — 현재 곡(제목·아티스트·`n / 52` 또는 `EMBED · 반복 ON/OFF`·재생 상태), **재생 모드 전환**(`🎵 플레이리스트(list.txt · 52곡)` / `▶ 단일 YouTube 임베드`), ⏮ 이전 / ▶⏸ 재생·일시정지 / ⏭ 다음 / ↺ 처음부터, 음량(0~100%)
+     - **플레이리스트 모드**: 곡 선택 드롭다운(52곡) · 52곡 전체 반복(loop all)
+     - **단일 임베드 모드**: YouTube 주소/ID 입력(기본 `https://www.youtube.com/watch?v=q-ZFpbrokMg`, watch · youtu.be · embed · shorts · 생 ID 모두 인식) + 표시 제목(비워 두면 YouTube 제목 자동 조회, 실패 시 `YouTube Embed (<id>)`) + **반복(loop)** 체크 + **임베드 적용 · 저장** 버튼. 이전/다음 버튼은 플레이리스트 모드에서만 활성화(임베드 모드에서는 비활성 + 안내), 재생/일시정지·음량·처음부터는 두 모드 모두 동작
+  2. **🖼️ 배경 제어** — 현재 배경 미리보기, ← 이전 / 다음 →, `3 / 14 · 2.jpg` 표시
+  3. **📅 시즌 설정** — `seasons.json` 목록에서 선택하거나 직접 입력 → `settings/season` 저장. 시즌을 바꾸면 배경 세트·곡 목록·메모/이모지 필터가 함께 바뀜
+  4. **😊 이모지 설정** — 프리셋 16종 토글 + 직접 추가 + 사용 중인 이모지에서 × 빼기 → `settings/allowedEmojis` 저장 (최소 1개)
+  5. **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
+  6. **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
+     - 각 메모: 이름 · 내용 · 시각 · IP · ipKey · 상태 배지(삭제됨/복구됨/편집됨/IP 차단됨)
+     - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
+  7. **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
+- 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
+
+---
+
+## 4. 데이터 모델과 보안 규칙 (`database.rules.json`)
+
+```jsonc
+{
+  "roles/{uid}": "admin",                       // Console 에서만 쓰기 가능 (.write:false)
+  "settings": {
+    "season": "christmas",
+    "allowedEmojis": ["❤️", "⭐", ...],          // 배열(내부적으로 0,1,2 키)
+    "limits": { "maxNotesPerIp": 0, "maxNotesPerName": 0 },
+    "player": { "trackIndex": 0, "isPlaying": false, "volume": 70,
+                "command": "next", "commandSeq": 3, "updatedAt": 1766...,
+                "mode": "list",                  // "list" | "embed"
+                "embedVideoId": "q-ZFpbrokMg",     // 11자 YouTube 영상 ID
+                "embedTitle": "...",              // 0~120자 (빈 문자열 가능)
+                "embedLoop": true },              // 끝나면 반복
+    "background": { "index": 0, "updatedAt": 1766... }
+  },
+  "notes/{시즌}/{noteId}": {
+    "name": "민수", "nameKey": "민수", "text": "메리 크리스마스!",
+    "ip": "203.0.113.7", "ipKey": "ip_203_0_113_7",
+    "createdAt": 1766..., "deleted": false,
+    "deletedAt": 0, "deletedBy": "uid", "restoredAt": 0, "restoredBy": "uid",
+    "editedAt": 0, "editedBy": "uid"
+  },
+  "emojis/{시즌}/{emojiId}": { "emoji": "🎄", "ip": "...", "ipKey": "ip_...",
+                               "createdAt": 1766..., "deleted": false },
+  "ipBans/{ipKey}": { "banned": true, "ip": "203.0.113.7", "bannedAt": 1766...,
+                      "updatedAt": 1766..., "updatedBy": "uid" },
+  "visitorLogs/{시즌}/{logId}": { "ip": "...", "ipKey": "ip_...", "path": "/",
+                                  "createdAt": 1766..., "deleted": false }
+}
+```
+
+### 규칙 요약
+| 경로 | 읽기 | 쓰기 / 검증 |
+| --- | --- | --- |
+| `roles` | 관리자 · 본인(`$uid`)만 | **항상 불가** (`".write": false`) — Console 전용 |
+| `settings` | 누구나 | **관리자만** · `season` `^[a-z0-9_-]{1,24}$`, `allowedEmojis` 문자열 1~16자, `limits` 0~10000 정수, `player.trackIndex` 0~1000 정수 · `volume` 0~100 · `isPlaying` boolean · `command` 허용된 명령만 · `mode` `list`/`embed` · `embedVideoId` 11자 ID · `embedTitle` 0~120자 · `embedLoop` boolean, `background.index` 0~500 정수 |
+| `notes/{시즌}/{noteId}` | 누구나 | **생성만 비로그인 허용** (`!data.exists()` + `deleted === false` + 최근 `createdAt` + 차단 IP 아님) · 수정/소프트 삭제/복구는 **관리자만** · **하드 삭제 불가** (`"write": "newData.exists() && ..."`) |
+| `emojis/{시즌}/{emojiId}` | 누구나 | 위와 동일 (생성만 비로그인, 차단 IP 불가, 하드 삭제 불가, `emoji` 1~16자) |
+| `ipBans` | 관리자(목록) · 누구나 `$ipKey` 단건만(내 차단 확인용) | **관리자만** · `banned` boolean · `updatedBy === auth.uid` · **하드 삭제 불가** (해제는 `banned:false`) |
+| `visitorLogs/{시즌}/{logId}` | **관리자만** | 생성만 비로그인(`deleted:false` + 최근 `createdAt`, 차단 IP 불가) · 관리자 수정 가능 · **하드 삭제 불가** |
+
+- `notes/{시즌}` · `emojis/{시즌}` · `visitorLogs/{시즌}` 에 `.indexOn` (`createdAt`, `ipKey`, `nameKey`, `deleted`) 이 있어
+  학생 페이지의 IP/이름 카운트 조회와 전자칠판의 최신 메모 쿼리가 빠르게 동작합니다.
+- `roles` 가 규칙상 쓰기 불가이므로 **관리자 권한은 Firebase Console 데이터 탭에서만** 바꿀 수 있습니다.
+- IP 는 브라우저가 공개 API 로 조회해 보내는 값이라 규칙이 실제 접속 IP 를 검증할 수는 없습니다(우회 가능).
+  차단·제한·도배 방지는 1차로 규칙(길이·차단 여부·생성만·하드 삭제 금지)이 막고, 2차로 학생 화면이 안내와 함께 막는 구조입니다.
+
+---
+
+## 5. 음악 재생 방식 — YouTube 스트리밍 전용
+
+GitHub 저장소 파일 용량 제한 때문에 **mp3 는 업로드하지 않고, 52곡 모두 YouTube 공식 오디오 영상으로 스트리밍**합니다.
+
+### ⚠️ 교실에서 처음 한 번은 클릭이 필요합니다 (Chrome 자동재생 정책)
+Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리가 있는 자동재생을 차단**합니다.
+`/front` 를 열면 **“👆 화면을 누르면 음악이 시작됩니다”** 배지가 뜨고, **화면을 한 번 클릭(또는 아무 키)** 하면 그때부터는 곡이 끝나도 다음 곡이 알아서 이어서 재생됩니다. (처음 한 번만!)
+그 이후에는 클릭·개입 없이 전체 반복 재생되며, 브라우저가 잠깐 멈춰도 워치독이 재시도·다음 곡 넘김으로 복구합니다.
+
+### 💡 재생이 중간에 끊기지 않게 하는 팁
+- **YouTube 광고**: 무료 YouTube 영상은 중간에 광고가 끼어들어 음악이 잠깐 멈출 수 있습니다. 교실 PC 브라우저에 **uBlock Origin 같은 광고 차단 확장**을 설치하거나 **YouTube Premium** 계정으로 로그인해 두면 광고 없이 이어집니다. (앱은 광고를 막거나 스킵하지 않습니다)
+- **화면 꺼짐/절전**: 교실 PC 의 절전 모드·화면 보호기를 끄고, `/front` 는 전체 화면(브라우저 F11)으로 띄워 두세요. (탭이 백그라운드로 내려가면 브라우저가 재생을 지연시킬 수 있음)
+- **인터넷**: YouTube 스트리밍이므로 학교 와이파이 품질이 중요합니다. 끊김 시 워치독이 자동으로 재시도합니다.
+- **플레이어 오류 대비**: 임베드가 막힌 영상(오류 101/150 등)은 0.5초 안에 건너뛰고 다음 곡을 재생합니다. 52곡 임베드 가능 여부를 oEmbed 로 확인했고 **52/52 정상**이었습니다.
+
+### 나중에 mp3 를 추가하고 싶다면 (선택)
+1. `christmas/music/` 에 파일을 넣습니다. (예: `01-all-i-want-for-christmas-is-you.mp3`)
+2. `christmas/song/list.txt` 의 해당 줄 마지막 칸에 파일명을 적습니다. (상대 경로 = `christmas/music/` 기준)
+   ```
+   01 | Mariah Carey - All I Want for Christmas Is You | 4:02 | fRyhqobl0sk | 01-all-i-want-for-christmas-is-you.mp3
+   ```
+3. 이제 전자칠판은 그 곡을 **로컬 `<audio>` 로 먼저 재생**하고, 파일이 없거나 오류가 나면 자동으로 YouTube 로 폴백합니다.
+4. mp3 파일명에는 한글·공백도 쓸 수 있지만 URL 인코딩이 되므로 영문·숫자·하이픈을 권장합니다.
+   (공백이 큰 mp3 는 GitHub 에 올리지 마세요 — 파일 하나가 100MB 를 넘으면 푸시가 거부됩니다)
+
+## 5-1. 단일 YouTube 임베드 모드 (추가 모드)
+
+플레이리스트 52곡 외에, **영상 하나를 골라 계속 재생**할 수 있는 모드를 관리자 콘솔에서 바로 전환할 수 있습니다.
+
+1. `/admin` → **🎵 음악 제어** → `▶ 단일 YouTube 임베드` 클릭
+2. 입력칸이 `https://www.youtube.com/watch?v=q-ZFpbrokMg` 로 채워져 있어요. 다른 영상으로 바꾸려면 YouTube 주소나 11자 ID를 붙여넣으면 됩니다. (`watch?v=`, `youtu.be/`, `/embed/`, `/shorts/`, `?v=` 모두 인식)
+3. **표시할 제목**을 비워 두고 `임베드 적용 · 저장` 을 누르면 YouTube 제목(oEmbed, noembed 경유)을 자동으로 가져와 `embedTitle` 로 저장합니다. 직접 입력해도 됩니다.
+4. **반복(loop)** 체크를 켜 두면 영상이 끝날 때마다 `loadVideoById` 로 처음부터 다시 재생합니다. (끄면 끝난 뒤 멈춤)
+
+- 저장되는 값: `settings/player` 의 `mode: "embed"`, `embedVideoId`, `embedTitle`, `embedLoop`
+- `/front` 는 이 영상 하나를 YouTube IFrame API 로 재생하며 `isPlaying`·`volume`·`restart`·`embedLoop` 를 따르고, 멈춤/오류 시 같은 영상을 최대 3회 다시 시도합니다. 배경·메모·이모지는 그대로 유지됩니다.
+- `/` 학생 페이지의 “지금 흐르는 노래”에도 `embedTitle`(없으면 `YouTube Embed (<id>)`)이 표시됩니다.
+- 관리자 콘솔에서 `🎵 플레이리스트` 로 되돌리면 언제든 52곡 `list.txt` 재생으로 복귀합니다. (임베드 설정값은 남아 있어요)
+- 기본값: `mode: "list"`, `embedVideoId: "q-ZFpbrokMg"`, `embedTitle: ""`, `embedLoop: true`
+
+---
+
+## 6. 새 시즌 추가하기
+
+1. `{시즌}/background/` 에 이미지를 넣고 `manifest.json` 작성 (예: `newyear/background/manifest.json`):
+   ```json
+   { "season": "newyear", "default": "0.png", "files": ["0.png", "1.png"] }
+   ```
+2. `{시즌}/song/list.txt` 를 같은 형식으로 작성 (곡이 없으면 빈 파일이어도 됩니다).
+3. 루트 `seasons.json` 의 `seasons` 배열에 `{ "id": "newyear", "name": "새해", "emoji": "🎆" }` 를 추가.
+4. 관리자 콘솔 → **시즌 설정** 에서 `newyear` 를 선택하고 저장.
+   배경 · 곡 목록 · 메모/이모지 필터가 새 시즌으로 바뀝니다. (이전 시즌의 메모는 `notes/christmas` 에 그대로 남아 있고, 메모 관리 화면에서 시즌을 골라 다시 볼 수 있어요)
+
+## 7. 백업·검증 이력
+
+- 변경 전 백업: git 태그 **`backup-initial-20261219`** (커밋 `63335be`).
+- `node --check` 로 모든 JS 문법 검사 통과, `python3 -m json.tool` 로 `database.rules.json` · `manifest.json` · `seasons.json` 검증 통과.
+- Playwright(Chromium headless) + **모의(mock) Firebase·YouTube** 로 `/`(390×844 · 1440×900), `/front`(1440×900), `/admin`(1440×900) 을 검증했습니다.
+  (실제 `holiday-celebrate` Realtime Database 에는 테스트 데이터를 쓰지 않았습니다.)
+- 전자칠판 연속 재생 안전장치도 모의 YouTube 플레이어로 검증: `ENDED` 자동 넘김, `onError 150/101` 0.5초 스킵, 워치독 1회 재시도→스킵, `PAUSED` 자동 재개(최대 3회), 전곡 실패 시 루프 중단, 관리자 일시정지는 방해하지 않음
+- 52곡 YouTube oEmbed 임베드 가능 여부 확인: **52 / 52 정상 (200 OK)** — 교체한 곡 없음
+- 단일 YouTube 임베드 모드도 모의 YouTube 플레이어·모의 oEmbed 로 검증: 관리자 모드 전환(기본 `q-ZFpbrokMg`), URL/ID 파싱, oEmbed 제목 자동 저장, 커스텀 제목, loop ON/OFF, 오류 재시도·워치독, 플레이리스트 ↔ 임베드 왕복 전환, 학생 페이지 제목 표시
+- 미리보기 스크린샷: `downloads/hc-preview-student.png`(모바일), `downloads/hc-preview-student-desktop.png`, `downloads/hc-preview-front.png`, `downloads/hc-preview-admin.png` (전체), `downloads/hc-preview-admin-viewport.png`, `downloads/hc-preview-admin-embed.png` (단일 임베드 모드 패널)
+
+---
+
+## 8. 규칙 게시 전 체크리스트
+
+- [ ] Authentication → Sign-in method → 이메일/비밀번호 **사용 설정**
+- [ ] 관리자 계정 생성 → UID 확인 → Realtime Database 데이터 탭에 `roles/{UID} = "admin"` 추가
+- [ ] Realtime Database 규칙에 `database.rules.json` 붙여넣고 **게시**
+- [ ] GitHub Pages 켜기 (`main` / root) + Custom domain `hc.jjy0205.site` + DNS CNAME
+- [ ] https://hc.jjy0205.site/admin/ 로그인 → 음악/배경/시즌/이모지/제한/메모/차단 동작 확인

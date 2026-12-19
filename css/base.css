@@ -1,0 +1,148 @@
+/* ==========================================================================
+   Holiday-Celebrate — css/base.css
+   Shared tokens, reset, buttons, fields, cards, toast
+   ========================================================================== */
+:root {
+  --font: 'Pretendard', 'Pretendard Variable', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Segoe UI', sans-serif;
+  --ink: #1f2430;
+  --ink-soft: #485063;
+  --muted: #7b8494;
+  --line: rgba(31, 36, 48, 0.10);
+  --line-strong: rgba(31, 36, 48, 0.18);
+  --cream: #fff8ee;
+  --paper: #ffffff;
+  --green: #14532d;
+  --green-2: #1f7a4d;
+  --red: #c2201f;
+  --red-2: #e33b34;
+  --gold: #f3b23a;
+  --ok: #157347;
+  --err: #b42318;
+  --radius: 20px;
+  --radius-sm: 12px;
+  --shadow: 0 18px 50px rgba(20, 45, 30, 0.12), 0 2px 8px rgba(20, 45, 30, 0.06);
+  --glass: rgba(255, 255, 255, 0.16);
+  --glass-border: rgba(255, 255, 255, 0.32);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--cream);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+[hidden] { display: none !important; }
+a { color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+img { max-width: 100%; }
+h1, h2, h3, p { margin: 0; }
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid transparent; border-radius: 14px;
+  padding: 12px 18px; font-size: 14.5px; font-weight: 700; line-height: 1.2;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: transform .14s ease, background .18s ease, box-shadow .18s ease, filter .18s ease, opacity .18s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.btn.primary {
+  color: #fff;
+  background: linear-gradient(135deg, var(--red-2), var(--red) 55%, #9c1518);
+  box-shadow: 0 10px 24px rgba(194, 32, 31, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.btn.primary:hover { filter: brightness(1.05); }
+.btn.ghost {
+  color: var(--ink-soft); background: rgba(255, 255, 255, 0.7);
+  border-color: var(--line-strong);
+}
+.btn.ghost:hover { background: #fff; }
+.btn.green { color: #fff; background: linear-gradient(135deg, var(--green-2), var(--green)); box-shadow: 0 10px 24px rgba(20, 83, 45, .25); }
+.btn.danger { color: #fff; background: #b42318; }
+.btn.sm { padding: 8px 12px; font-size: 13px; border-radius: 11px; }
+.btn.tiny { padding: 5px 9px; font-size: 12px; border-radius: 9px; }
+
+/* ── Fields ──────────────────────────────────────────────────────────────── */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > span { font-size: 12.5px; font-weight: 700; color: var(--ink-soft); }
+.field small { font-weight: 500; color: var(--muted); }
+.field input[type="text"], .field input[type="email"], .field input[type="password"], .field input[type="number"],
+.field textarea, .field select {
+  width: 100%; border: 1px solid var(--line-strong); border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.92); padding: 11px 13px; font-size: 15px;
+  outline: none; transition: border-color .15s ease, box-shadow .15s ease;
+}
+.field textarea { resize: vertical; min-height: 84px; line-height: 1.5; }
+.field input:focus, .field textarea:focus, .field select:focus {
+  border-color: rgba(226, 74, 56, 0.65);
+  box-shadow: 0 0 0 4px rgba(226, 74, 56, 0.12);
+}
+
+/* ── Card ────────────────────────────────────────────────────────────────── */
+.card {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+/* ── Badges / notices ────────────────────────────────────────────────────── */
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+  background: rgba(20, 83, 45, 0.1); color: var(--green);
+}
+.badge.warn { background: rgba(243, 178, 58, 0.2); color: #8a5a00; }
+.badge.deleted { background: rgba(180, 35, 24, 0.12); color: var(--err); }
+.badge.playing { background: rgba(226, 74, 56, 0.14); color: var(--red); }
+.badge.restored { background: rgba(31, 122, 77, 0.12); color: var(--ok); }
+
+.notice {
+  border-radius: var(--radius-sm); padding: 11px 13px; font-size: 13.5px; font-weight: 600; line-height: 1.45;
+  background: rgba(20, 83, 45, 0.08); color: var(--green); border: 1px solid rgba(20, 83, 45, 0.14);
+}
+.notice.danger { background: rgba(180, 35, 24, 0.08); color: var(--err); border-color: rgba(180, 35, 24, 0.2); }
+.notice.warn { background: rgba(243, 178, 58, 0.14); color: #7a5200; border-color: rgba(243, 178, 58, 0.3); }
+
+.hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+.muted { color: var(--muted); }
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em; background: rgba(31, 36, 48, 0.07); padding: 1px 5px; border-radius: 6px;
+}
+
+/* ── Corner links (front | admin) ────────────────────────────────────────── */
+.corner-links { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; letter-spacing: .01em; }
+.corner-links a { text-decoration: none; opacity: .72; transition: opacity .15s ease; }
+.corner-links a:hover { opacity: 1; text-decoration: underline; }
+.corner-links .sep { opacity: .4; }
+
+/* ── Toast ───────────────────────────────────────────────────────────────── */
+.toast-host {
+  position: fixed; left: 0; right: 0; bottom: 24px; z-index: 1000;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+  padding: 0 16px;
+}
+.toast {
+  max-width: min(92vw, 480px);
+  background: rgba(20, 28, 24, 0.88); color: #fff; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px;
+  padding: 10px 18px; font-size: 13.5px; font-weight: 600; line-height: 1.35; text-align: center;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.3);
+  animation: toastIn .24s cubic-bezier(.2, .9, .3, 1.2) both;
+}
+.toast.ok { background: rgba(18, 88, 52, 0.92); }
+.toast.err { background: rgba(150, 28, 22, 0.92); }
+.toast.out { animation: toastOut .3s ease forwards; }
+@keyframes toastIn { from { opacity: 0; transform: translateY(10px) scale(.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes toastOut { to { opacity: 0; transform: translateY(8px) scale(.97); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}

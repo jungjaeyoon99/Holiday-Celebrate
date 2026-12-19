@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0b1f16" />
+<meta name="robots" content="noindex" />
+<title>전자칠판 · Holiday-Celebrate</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
+<link rel="stylesheet" href="../css/base.css" />
+<link rel="stylesheet" href="../css/front.css" />
+</head>
+<body class="front-page is-paused">
+
+<!-- 배경 (크로스페이드 2겹) -->
+<div class="bg-stage" id="bgStage" aria-hidden="true">
+  <div class="bg-layer" id="bgLayerA"></div>
+  <div class="bg-layer" id="bgLayerB"></div>
+  <div class="bg-vignette"></div>
+</div>
+
+<!-- 학생 메모 말풍선 -->
+<div class="notes-field" id="notesField" aria-live="polite">
+  <div class="notes-col" id="notesLeft"></div>
+  <div class="notes-col" id="notesRight"></div>
+</div>
+
+<!-- 떠오르는 이모지 -->
+<div class="emoji-field" id="emojiField" aria-hidden="true"></div>
+
+<!-- 중앙 현재 곡 -->
+<section class="front-center" id="frontCenter">
+  <div class="np-kicker">NOW PLAYING</div>
+  <div class="np-title" id="npTitle">Holiday-Celebrate</div>
+  <div class="np-artist" id="npArtist">음악을 불러오는 중…</div>
+  <div class="np-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+</section>
+
+<header class="front-top">
+  <div class="front-brand">🎄 <span>Holiday-Celebrate</span></div>
+  <nav class="corner-links faint" aria-label="바로가기">
+    <a href="../">home</a>
+    <span class="sep">|</span>
+    <a href="../admin/">admin</a>
+  </nav>
+</header>
+
+<div class="unlock-badge" id="unlockBadge" role="button" tabindex="0" hidden>👆 화면을 누르면 음악이 시작됩니다</div>
+
+<!-- 하단 컴팩트 플레이어 (리퀴드 글래스) -->
+<div class="player-dock" id="playerDock" role="region" aria-label="음악 플레이어">
+  <div class="pd-info">
+    <div class="pd-title" id="pdTitle">—</div>
+    <div class="pd-sub" id="pdSub">—</div>
+  </div>
+  <div class="pd-controls">
+    <button class="glass-btn" id="btnPrev" type="button" aria-label="이전 곡" title="이전 곡">⏮</button>
+    <button class="glass-btn primary" id="btnPlay" type="button" aria-label="재생 또는 일시정지" title="재생/일시정지">▶</button>
+    <button class="glass-btn" id="btnNext" type="button" aria-label="다음 곡" title="다음 곡">⏭</button>
+  </div>
+  <div class="pd-volume">
+    <span class="vol-icon" aria-hidden="true">🔊</span>
+    <input type="range" id="volSlider" class="liquid-slider" min="0" max="100" step="1" value="70" aria-label="음량" />
+    <span class="vol-val" id="volVal">70</span>
+  </div>
+</div>
+
+<!-- YouTube IFrame Player 호스트 (소리만 재생) -->
+<div class="yt-host" id="ytHost" aria-hidden="true"><div id="ytMount"></div></div>
+<audio id="localAudio" preload="none"></audio>
+
+<div class="toast-host" aria-live="polite"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="../firebase-config.js"></script>
+<script src="../js/common.js"></script>
+<script src="../js/front.js"></script>
+</body>
+</html>

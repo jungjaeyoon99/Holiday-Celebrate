@@ -1,0 +1,126 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "roles": {
+      ".read": "auth != null && root.child('roles').child(auth.uid).val() === 'admin'",
+      ".write": false,
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('roles').child(auth.uid).val() === 'admin')",
+        ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24"
+      }
+    },
+    "settings": {
+      ".read": true,
+      ".write": "auth != null && root.child('roles').child(auth.uid).val() === 'admin'",
+      "season": {
+        ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9_-]{1,24}$/)"
+      },
+      "allowedEmojis": {
+        ".validate": "!newData.exists() || (!newData.isString() && !newData.isNumber() && !newData.isBoolean())",
+        "$emojiIndex": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"
+        }
+      },
+      "limits": {
+        "maxNotesPerIp": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000 && newData.val() % 1 === 0"
+        },
+        "maxNotesPerName": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000 && newData.val() % 1 === 0"
+        }
+      },
+      "player": {
+        "trackIndex": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000 && newData.val() % 1 === 0"
+        },
+        "isPlaying": {
+          ".validate": "newData.isBoolean()"
+        },
+        "volume": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+        },
+        "command": {
+          ".validate": "newData.isString() && (newData.val() === '' || newData.val() === 'play' || newData.val() === 'pause' || newData.val() === 'toggle' || newData.val() === 'next' || newData.val() === 'prev' || newData.val() === 'restart' || newData.val() === 'select')"
+        },
+        "commandSeq": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        },
+        "mode": {
+          ".validate": "newData.isString() && (newData.val() === 'list' || newData.val() === 'embed')"
+        },
+        "embedVideoId": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{11}$/)"
+        },
+        "embedTitle": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "embedLoop": {
+          ".validate": "newData.isBoolean()"
+        }
+      },
+      "background": {
+        "index": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 500 && newData.val() % 1 === 0"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0"
+        }
+      }
+    },
+    "notes": {
+      ".read": true,
+      "$season": {
+        ".indexOn": [
+          "createdAt",
+          "ipKey",
+          "nameKey",
+          "deleted"
+        ],
+        "$noteId": {
+          ".write": "newData.exists() && ((!data.exists() && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin'))",
+          ".validate": "newData.hasChildren(['name', 'nameKey', 'text', 'ip', 'ipKey', 'createdAt', 'deleted']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 30 && newData.child('nameKey').isString() && newData.child('nameKey').val().length >= 1 && newData.child('nameKey').val().length <= 30 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 500 && newData.child('ip').isString() && (newData.child('ip').val() === 'unknown' || newData.child('ip').val().matches(/^[0-9a-fA-F:.]{1,64}$/)) && newData.child('ipKey').isString() && newData.child('ipKey').val().matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('deleted').isBoolean() && ((auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (!data.exists() && newData.child('deleted').val() === false && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('createdAt').val() >= now - 600000 && newData.child('createdAt').val() <= now + 120000 && !newData.child('deletedAt').exists() && !newData.child('deletedBy').exists() && !newData.child('restoredAt').exists() && !newData.child('restoredBy').exists() && !newData.child('editedAt').exists() && !newData.child('editedBy').exists())) && (!newData.child('deletedAt').exists() || newData.child('deletedAt').isNumber()) && (!newData.child('deletedBy').exists() || (newData.child('deletedBy').isString() && newData.child('deletedBy').val().length <= 64)) && (!newData.child('restoredAt').exists() || newData.child('restoredAt').isNumber()) && (!newData.child('restoredBy').exists() || (newData.child('restoredBy').isString() && newData.child('restoredBy').val().length <= 64)) && (!newData.child('editedAt').exists() || newData.child('editedAt').isNumber()) && (!newData.child('editedBy').exists() || (newData.child('editedBy').isString() && newData.child('editedBy').val().length <= 64))"
+        }
+      }
+    },
+    "emojis": {
+      ".read": true,
+      "$season": {
+        ".indexOn": [
+          "createdAt",
+          "ipKey",
+          "deleted"
+        ],
+        "$emojiId": {
+          ".write": "newData.exists() && ((!data.exists() && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin'))",
+          ".validate": "newData.hasChildren(['emoji', 'ip', 'ipKey', 'createdAt', 'deleted']) && newData.child('emoji').isString() && newData.child('emoji').val().length >= 1 && newData.child('emoji').val().length <= 16 && newData.child('ip').isString() && (newData.child('ip').val() === 'unknown' || newData.child('ip').val().matches(/^[0-9a-fA-F:.]{1,64}$/)) && newData.child('ipKey').isString() && newData.child('ipKey').val().matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('deleted').isBoolean() && ((auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (!data.exists() && newData.child('deleted').val() === false && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('createdAt').val() >= now - 600000 && newData.child('createdAt').val() <= now + 120000 && !newData.child('deletedAt').exists() && !newData.child('deletedBy').exists())) && (!newData.child('deletedAt').exists() || newData.child('deletedAt').isNumber()) && (!newData.child('deletedBy').exists() || (newData.child('deletedBy').isString() && newData.child('deletedBy').val().length <= 64))"
+        }
+      }
+    },
+    "ipBans": {
+      ".read": "auth != null && root.child('roles').child(auth.uid).val() === 'admin'",
+      "$ipKey": {
+        ".read": true,
+        ".write": "newData.exists() && auth != null && root.child('roles').child(auth.uid).val() === 'admin'",
+        ".validate": "newData.hasChildren(['banned', 'ip', 'updatedAt', 'updatedBy']) && newData.child('banned').isBoolean() && newData.child('ip').isString() && newData.child('ip').val().length >= 1 && newData.child('ip').val().length <= 64 && newData.child('updatedAt').isNumber() && newData.child('updatedAt').val() > 0 && newData.child('updatedBy').isString() && newData.child('updatedBy').val() === auth.uid && (!newData.child('reason').exists() || (newData.child('reason').isString() && newData.child('reason').val().length <= 100)) && (!newData.child('bannedAt').exists() || newData.child('bannedAt').isNumber())"
+      }
+    },
+    "visitorLogs": {
+      ".read": "auth != null && root.child('roles').child(auth.uid).val() === 'admin'",
+      "$season": {
+        ".indexOn": [
+          "createdAt",
+          "ipKey",
+          "deleted"
+        ],
+        "$logId": {
+          ".write": "newData.exists() && ((!data.exists() && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin'))",
+          ".validate": "newData.hasChildren(['ip', 'ipKey', 'path', 'createdAt', 'deleted']) && newData.child('ip').isString() && (newData.child('ip').val() === 'unknown' || newData.child('ip').val().matches(/^[0-9a-fA-F:.]{1,64}$/)) && newData.child('ipKey').isString() && newData.child('ipKey').val().matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.child('path').isString() && newData.child('path').val().length <= 32 && newData.child('path').val().matches(/^\\/[A-Za-z0-9_\\/-]*$/) && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('deleted').isBoolean() && ((auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (!data.exists() && newData.child('deleted').val() === false && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('createdAt').val() >= now - 600000 && newData.child('createdAt').val() <= now + 120000 && !newData.child('deletedAt').exists() && !newData.child('deletedBy').exists())) && (!newData.child('deletedAt').exists() || newData.child('deletedAt').isNumber()) && (!newData.child('deletedBy').exists() || (newData.child('deletedBy').isString() && newData.child('deletedBy').val().length <= 64))"
+        }
+      }
+    }
+  }
+}

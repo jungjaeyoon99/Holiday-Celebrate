@@ -1,0 +1,1051 @@
+/* ==========================================================================
+   Holiday-Celebrate — js/admin.js
+   관리자 콘솔(admin/index.html):
+   로그인(이메일/비밀번호) → roles/{uid} === 'admin' 확인 →
+   음악 · 배경 · 시즌 · 이모지 · 메모 제한 · 학생 메모 관리 · IP 차단/접속 기록
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  const HC = window.HC;
+  const $ = HC.$;
+
+  const els = {
+    loginView: $('#loginView'),
+    loginForm: $('#loginForm'),
+    configError: $('#configError'),
+    emailInput: $('#emailInput'),
+    passwordInput: $('#passwordInput'),
+    loginBtn: $('#loginBtn'),
+    loginMsg: $('#loginMsg'),
+
+    denyView: $('#denyView'),
+    denyUid: $('#denyUid'),
+    denySignOutBtn: $('#denySignOutBtn'),
+
+    adminView: $('#adminView'),
+    whoEmail: $('#whoEmail'),
+    signOutBtn: $('#signOutBtn'),
+
+    /* 음악 */
+    musicStatePill: $('#musicStatePill'),
+    musicIndex: $('#musicIndex'),
+    musicTitle: $('#musicTitle'),
+    musicArtist: $('#musicArtist'),
+    musicPrev: $('#musicPrev'),
+    musicToggle: $('#musicToggle'),
+    musicNext: $('#musicNext'),
+    musicRestart: $('#musicRestart'),
+    musicVol: $('#musicVol'),
+    musicVolOut: $('#musicVolOut'),
+    musicSelect: $('#musicSelect'),
+    musicTrackCount: $('#musicTrackCount'),
+    modeList: $('#modeList'),
+    modeEmbed: $('#modeEmbed'),
+    listModePanel: $('#listModePanel'),
+    embedModePanel: $('#embedModePanel'),
+    transportHint: $('#transportHint'),
+    embedVideoInput: $('#embedVideoInput'),
+    embedTitleInput: $('#embedTitleInput'),
+    embedLoopCheck: $('#embedLoopCheck'),
+    embedApplyBtn: $('#embedApplyBtn'),
+
+    /* 배경 */
+    bgCounter: $('#bgCounter'),
+    bgPreview: $('#bgPreview'),
+    bgPrev: $('#bgPrev'),
+    bgNext: $('#bgNext'),
+
+    /* 시즌 */
+    seasonCurrent: $('#seasonCurrent'),
+    seasonSelect: $('#seasonSelect'),
+    seasonCustom: $('#seasonCustom'),
+    seasonSave: $('#seasonSave'),
+
+    /* 이모지 */
+    emojiCount: $('#emojiCount'),
+    emojiGrid: $('#emojiGrid'),
+    emojiCustomInput: $('#emojiCustomInput'),
+    emojiAddBtn: $('#emojiAddBtn'),
+    emojiPreview: $('#emojiPreview'),
+    emojiSave: $('#emojiSave'),
+
+    /* 제한 */
+    limitIp: $('#limitIp'),
+    limitName: $('#limitName'),
+    limitsSave: $('#limitsSave'),
+
+    /* 메모 */
+    notesSummary: $('#notesSummary'),
+    notesSeasonSelect: $('#notesSeasonSelect'),
+    notesFilterTabs: $('#notesFilterTabs'),
+    notesSearch: $('#notesSearch'),
+    notesList: $('#notesList'),
+
+    /* 차단 · 기록 */
+    banCount: $('#banCount'),
+    banList: $('#banList'),
+    logSeasonSelect: $('#logSeasonSelect'),
+    logList: $('#logList'),
+  };
+
+  const state = {
+    db: null,
+    auth: null,
+    uid: null,
+    email: null,
+    settings: HC.defaultSettings(),
+    seasons: [{ id: 'christmas', name: '크리스마스', emoji: '🎄' }],
+    notesAllSeasons: [],
+    assetSeason: null,
+    assetToken: 0,
+    tracks: [],
+    manifest: { season: 'christmas', default: '0.png', files: ['0.png'] },
+    refs: [],
+    notesSeason: null,
+    notesFollow: true,
+    notesListener: null,
+    notes: {},
+    filter: 'all',
+    search: '',
+    editingId: null,
+    pendingEmojis: [],
+    emojiDirty: false,
+    embedDirty: false,
+    embedFetching: false,
+    bans: {},
+    logSeason: null,
+    logsListener: null,
+    logs: [],
+    authToken: 0,
+    booted: false,
+  };
+
+  /* ── 공통 helpers ─────────────────────────────────────────────────────── */
+  function friendlyErr(err) {
+    const s = String((err && (err.code || err.message)) || err || '');
+    if (s.indexOf('PERMISSION_DENIED') >= 0) {
+      return '권한이 없습니다 (database.rules.json 게시와 roles/{UID}="admin" 을 확인하세요)';
+    }
+    return s || '알 수 없는 오류';
+  }
+
+  function onVal(ref, event, fn) {
+    ref.on(event, fn);
+    state.refs.push({ ref: ref, event: event, fn: fn });
+  }
+
+  function detachAll() {
+    state.refs.forEach(function (l) { try { l.ref.off(l.event, l.fn); } catch (_) {} });
+    state.refs = [];
+    if (state.notesListener) { try { state.notesListener.off(); } catch (_) {} state.notesListener = null; }
+    if (state.logsListener) { try { state.logsListener.off(); } catch (_) {} state.logsListener = null; }
+  }
+
+  function showView(name) {
+    els.loginView.hidden = name !== 'login';
+    els.denyView.hidden = name !== 'deny';
+    els.adminView.hidden = name !== 'admin';
+  }
+
+  function setLoginMsg(msg) {
+    els.loginMsg.textContent = msg || '';
+  }
+
+  function loginErr(err) {
+    const code = String((err && err.code) || '');
+    if (code.indexOf('invalid-email') >= 0) return '이메일 형식이 올바르지 않습니다.';
+    if (code.indexOf('user-not-found') >= 0) return '등록되지 않은 이메일입니다.';
+    if (code.indexOf('wrong-password') >= 0) return '비밀번호가 올바르지 않습니다.';
+    if (code.indexOf('invalid-credential') >= 0) return '이메일 또는 비밀번호가 올바르지 않습니다.';
+    if (code.indexOf('too-many-requests') >= 0) return '로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.';
+    if (code.indexOf('network') >= 0) return '네트워크 오류입니다. 연결을 확인해 주세요.';
+    if (code.indexOf('operation-not-allowed') >= 0) return '이메일/비밀번호 로그인이 Firebase Console 에서 아직 사용 설정되지 않았습니다.';
+    return '로그인에 실패했습니다. ' + (err && err.message ? err.message : '');
+  }
+
+  /* ── 시즌 목록 ────────────────────────────────────────────────────────── */
+  function seasonIds(include) {
+    const ids = [];
+    state.seasons.forEach(function (s) { if (ids.indexOf(s.id) < 0) ids.push(s.id); });
+    (state.notesAllSeasons || []).forEach(function (id) { if (id && ids.indexOf(id) < 0) ids.push(id); });
+    if (include && ids.indexOf(include) < 0) ids.push(include);
+    return ids;
+  }
+
+  function seasonLabel(id) {
+    const s = state.seasons.find(function (x) { return x.id === id; });
+    return id + (s && s.name ? ' — ' + s.name : '') + (s && s.emoji ? ' ' + s.emoji : '');
+  }
+
+  function refreshSeasonSelects() {
+    const build = function (sel, value) {
+      if (!sel) return;
+      const ids = seasonIds(value);
+      const sig = ids.join('|');
+      if (sel.getAttribute('data-sig') !== sig) {
+        sel.innerHTML = ids.map(function (id) {
+          return '<option value="' + HC.esc(id) + '">' + HC.esc(seasonLabel(id)) + '</option>';
+        }).join('');
+        sel.setAttribute('data-sig', sig);
+      }
+      if (value) sel.value = value;
+    };
+    build(els.seasonSelect, state.settings.season);
+    build(els.notesSeasonSelect, state.notesSeason);
+    build(els.logSeasonSelect, state.logSeason);
+  }
+
+  function discoverSeasons() {
+    HC.loadSeasons().then(function (res) {
+      state.seasons = res.seasons;
+      refreshSeasonSelects();
+      renderSeasonSection();
+    });
+    state.db.ref('notes').once('value').then(function (snap) {
+      const ids = [];
+      snap.forEach(function (ch) { if (ch.key) ids.push(ch.key); });
+      state.notesAllSeasons = ids;
+      refreshSeasonSelects();
+      renderSeasonSection();
+    }).catch(function () {});
+  }
+
+  /* ── 렌더: 전체 ───────────────────────────────────────────────────────── */
+  function renderAll(seasonChanged) {
+    renderPlayerSection();
+    renderBackgroundSection();
+    renderSeasonSection();
+    if (!state.emojiDirty) state.pendingEmojis = state.settings.allowedEmojis.slice();
+    renderEmojiEditor();
+    syncLimitInputs();
+    refreshSeasonSelects();
+
+    const season = state.settings.season;
+    if (state.notesFollow && state.notesSeason !== season) setNotesSeason(season);
+    if (!state.logSeason) setLogSeason(season);
+    if (state.assetSeason !== season) ensureAssets(season);
+    if (seasonChanged && state.notesSeason && state.notesSeason !== season && !state.notesFollow) { /* 유지 */ }
+  }
+
+  function ensureAssets(season) {
+    const token = ++state.assetToken;
+    state.assetSeason = season;
+    Promise.all([HC.loadBackgroundManifest(season), HC.loadSongList(season)]).then(function (res) {
+      if (token !== state.assetToken || state.settings.season !== season) return;
+      state.manifest = res[0];
+      state.tracks = res[1];
+      renderPlayerSection();
+      renderBackgroundSection();
+    });
+  }
+
+  /* ── 렌더: 음악 ───────────────────────────────────────────────────────── */
+  function renderPlayerSection() {
+    const p = state.settings.player;
+    const isEmbed = p.mode === 'embed';
+    const n = state.tracks.length;
+    const idx = n > 0 ? HC.mod(p.trackIndex, n) : 0;
+    const track = n > 0 ? state.tracks[idx] : null;
+
+    if (isEmbed) {
+      els.musicIndex.textContent = 'EMBED · 반복 ' + (p.embedLoop ? 'ON' : 'OFF');
+      els.musicTitle.textContent = HC.embedDisplayTitle(p);
+      els.musicArtist.textContent = '단일 YouTube 임베드 · ' + p.embedVideoId;
+    } else {
+      els.musicIndex.textContent = n > 0 ? (idx + 1) + ' / ' + n : '— / —';
+      if (track) {
+        const sp = HC.splitTrackTitle(track.title);
+        els.musicTitle.textContent = sp.song || track.title;
+        els.musicArtist.textContent = sp.artist || '—';
+      } else {
+        els.musicTitle.textContent = '곡 목록을 불러오지 못했어요';
+        els.musicArtist.textContent = state.settings.season + '/song/list.txt 를 확인해 주세요';
+      }
+    }
+
+    els.musicStatePill.textContent = p.isPlaying ? '● 재생 중' : '❚❚ 일시정지';
+    els.musicStatePill.classList.toggle('playing', p.isPlaying);
+    els.musicToggle.textContent = p.isPlaying ? '⏸ 일시정지' : '▶ 재생';
+
+    /* 재생 모드 토글 · 패널 */
+    els.modeList.classList.toggle('active', !isEmbed);
+    els.modeEmbed.classList.toggle('active', isEmbed);
+    els.modeList.setAttribute('aria-checked', String(!isEmbed));
+    els.modeEmbed.setAttribute('aria-checked', String(isEmbed));
+    els.listModePanel.hidden = isEmbed;
+    els.embedModePanel.hidden = !isEmbed;
+    els.musicPrev.disabled = isEmbed;
+    els.musicNext.disabled = isEmbed;
+    els.musicPrev.title = isEmbed ? '플레이리스트 모드에서만 사용할 수 있어요' : '';
+    els.musicNext.title = isEmbed ? '플레이리스트 모드에서만 사용할 수 있어요' : '';
+    els.transportHint.hidden = !isEmbed;
+    if (isEmbed) {
+      els.transportHint.textContent = '이전/다음 곡은 플레이리스트 모드에서만 동작해요 · ↺ 처음부터는 임베드 영상을 처음부터 다시 재생합니다.';
+    }
+
+    if (document.activeElement !== els.musicVol) {
+      els.musicVol.value = String(p.volume);
+      els.musicVol.style.setProperty('--vol', p.volume + '%');
+      els.musicVolOut.textContent = p.volume + '%';
+    }
+
+    /* 임베드 입력칸 (사용자가 편집 중이면 덮어쓰지 않음) */
+    if (!state.embedDirty) {
+      const watch = HC.youtubeWatchUrl(p.embedVideoId);
+      if (document.activeElement !== els.embedVideoInput) els.embedVideoInput.value = watch;
+      if (document.activeElement !== els.embedTitleInput) els.embedTitleInput.value = p.embedTitle || '';
+      els.embedLoopCheck.checked = p.embedLoop !== false;
+    }
+
+    const sel = els.musicSelect;
+    const sig = n + '|' + state.settings.season;
+    if (sel.getAttribute('data-sig') !== sig) {
+      sel.innerHTML = state.tracks.map(function (t, i) {
+        return '<option value="' + i + '">' + (i + 1) + '. ' + HC.esc(t.title) +
+          (t.duration ? ' (' + HC.esc(t.duration) + ')' : '') + '</option>';
+      }).join('');
+      sel.setAttribute('data-sig', sig);
+      els.musicTrackCount.textContent = n ? '(' + n + '곡)' : '';
+    }
+    if (n > 0) sel.value = String(idx);
+    sel.disabled = n === 0 || isEmbed;
+  }
+
+  function writePlayer(patch) {
+    const p = state.settings.player;
+    const n = state.tracks.length;
+    const base = {
+      trackIndex: n > 0 ? HC.mod(p.trackIndex, n) : p.trackIndex,
+      isPlaying: p.isPlaying,
+      volume: p.volume,
+      command: p.command || '',
+      commandSeq: p.commandSeq || 0,
+      updatedAt: Date.now(),
+      mode: p.mode === 'embed' ? 'embed' : 'list',
+      embedVideoId: p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID,
+      embedTitle: p.embedTitle || '',
+      embedLoop: p.embedLoop !== false,
+    };
+    const next = Object.assign({}, base, patch);
+    if (patch.commandSeq === undefined) next.commandSeq = base.commandSeq + 1;
+    next.updatedAt = Date.now();
+    return state.db.ref('settings/player').update(next).catch(function (err) {
+      HC.toast('음악 제어 실패: ' + friendlyErr(err), 'err');
+    });
+  }
+
+  /* ── 재생 모드: 플레이리스트 ↔ 단일 YouTube 임베드 ───────────────────── */
+  function setPlayerMode(mode) {
+    const p = state.settings.player;
+    const cur = p.mode === 'embed' ? 'embed' : 'list';
+    if (cur === mode) return;
+    if (mode === 'embed') {
+      writePlayer({ mode: 'embed', isPlaying: p.isPlaying, command: 'select' });
+      HC.toast('단일 YouTube 임베드 모드로 바꿨어요.', 'ok');
+      if (!p.embedTitle) autoFillEmbedTitle(p.embedVideoId);
+    } else {
+      writePlayer({ mode: 'list', isPlaying: p.isPlaying, command: 'select' });
+      HC.toast('플레이리스트 모드로 바꿨어요.', 'ok');
+    }
+  }
+
+  async function autoFillEmbedTitle(videoId) {
+    if (state.embedFetching || state.settings.player.embedTitle) return;
+    state.embedFetching = true;
+    try {
+      const title = await HC.fetchYouTubeTitle(videoId);
+      if (title && !state.settings.player.embedTitle) {
+        await state.db.ref('settings/player').update({ embedTitle: title, updatedAt: Date.now() });
+        HC.toast('YouTube 제목을 불러와 표시 제목으로 저장했어요.', 'info');
+      }
+    } catch (_) {
+      /* 제목 조회 실패 → 'YouTube Embed (<id>)' 로 표시 */
+    } finally {
+      state.embedFetching = false;
+    }
+  }
+
+  async function applyEmbed() {
+    const raw = els.embedVideoInput.value.trim();
+    const id = HC.parseYouTubeVideoId(raw);
+    if (!id) {
+      HC.toast('올바른 YouTube 주소나 11자 영상 ID를 입력해 주세요.', 'err');
+      els.embedVideoInput.focus();
+      return;
+    }
+    let title = els.embedTitleInput.value.trim().slice(0, HC.MAX_EMBED_TITLE_LEN);
+    const loop = els.embedLoopCheck.checked;
+    els.embedApplyBtn.disabled = true;
+    els.embedApplyBtn.textContent = '적용 중…';
+    try {
+      if (!title) {
+        title = await HC.fetchYouTubeTitle(id);
+        if (title) els.embedTitleInput.value = title;
+      }
+      state.embedDirty = false;
+      await writePlayer({ mode: 'embed', embedVideoId: id, embedTitle: title || '', embedLoop: loop, isPlaying: true, command: 'select' });
+      HC.toast(title ? '임베드를 적용했어요: ' + title : '임베드를 적용했어요. (' + id + ')', 'ok');
+    } finally {
+      els.embedApplyBtn.disabled = false;
+      els.embedApplyBtn.textContent = '임베드 적용 · 저장';
+    }
+  }
+
+  const writeVolumeDebounced = HC.debounce(function (v) {
+    state.db.ref('settings/player').update({ volume: Math.round(v), updatedAt: Date.now() }).catch(function (err) {
+      HC.toast('음량 저장 실패: ' + friendlyErr(err), 'err');
+    });
+  }, 180);
+
+  /* ── 렌더: 배경 ───────────────────────────────────────────────────────── */
+  function renderBackgroundSection() {
+    const files = state.manifest.files && state.manifest.files.length ? state.manifest.files : ['0.png'];
+    const idx = HC.mod(state.settings.background.index, files.length);
+    const file = files[idx];
+    els.bgCounter.textContent = (idx + 1) + ' / ' + files.length + ' · ' + file;
+    const url = HC.backgroundUrl(state.settings.season, file);
+    if (els.bgPreview.getAttribute('data-url') !== url) {
+      els.bgPreview.src = url;
+      els.bgPreview.setAttribute('data-url', url);
+      els.bgPreview.alt = '현재 배경 미리보기 · ' + file;
+    }
+  }
+
+  function stepBackground(delta) {
+    const files = state.manifest.files && state.manifest.files.length ? state.manifest.files : ['0.png'];
+    const idx = HC.mod(state.settings.background.index, files.length);
+    const next = HC.mod(idx + delta, files.length);
+    state.db.ref('settings/background').update({ index: next, updatedAt: Date.now() }).catch(function (err) {
+      HC.toast('배경 변경 실패: ' + friendlyErr(err), 'err');
+    });
+  }
+
+  /* ── 렌더: 시즌 ───────────────────────────────────────────────────────── */
+  function renderSeasonSection() {
+    els.seasonCurrent.textContent = '현재: ' + state.settings.season;
+    refreshSeasonSelects();
+  }
+
+  /* ── 렌더: 이모지 ─────────────────────────────────────────────────────── */
+  function renderEmojiEditor() {
+    const list = state.pendingEmojis;
+    els.emojiCount.textContent = list.length + '개 사용 중' + (state.emojiDirty ? ' · 저장 안 됨' : '');
+    els.emojiGrid.innerHTML = HC.EMOJI_PRESETS.map(function (e) {
+      const on = list.indexOf(e) >= 0;
+      return '<button type="button" class="emoji-chip' + (on ? ' selected' : '') + '" data-emoji="' + HC.esc(e) +
+        '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + HC.esc(e) + ' ' + (on ? '끄기' : '켜기') + '">' + HC.esc(e) + '</button>';
+    }).join('');
+    els.emojiPreview.innerHTML = list.length
+      ? list.map(function (e) {
+          return '<span class="emoji-pill">' + HC.esc(e) +
+            '<button type="button" data-remove-emoji="' + HC.esc(e) + '" aria-label="' + HC.esc(e) + ' 빼기">×</button></span>';
+        }).join('')
+      : '<span class="empty">켜진 이모지가 없어요. 하나 이상 켜 주세요.</span>';
+  }
+
+  function togglePendingEmoji(emoji) {
+    const i = state.pendingEmojis.indexOf(emoji);
+    if (i >= 0) {
+      state.pendingEmojis.splice(i, 1);
+    } else {
+      if (state.pendingEmojis.length >= 24) { HC.toast('이모지는 최대 24개까지 켤 수 있어요.', 'err'); return; }
+      state.pendingEmojis.push(emoji);
+    }
+    state.emojiDirty = true;
+    renderEmojiEditor();
+  }
+
+  function addCustomEmoji() {
+    const raw = els.emojiCustomInput.value.trim();
+    if (!raw) return;
+    if (raw.length > 16) { HC.toast('이모지는 16자 이하로 입력해 주세요.', 'err'); return; }
+    if (state.pendingEmojis.indexOf(raw) >= 0) { HC.toast('이미 켜져 있는 이모지예요.', 'info'); return; }
+    if (state.pendingEmojis.length >= 24) { HC.toast('이모지는 최대 24개까지 켤 수 있어요.', 'err'); return; }
+    state.pendingEmojis.push(raw);
+    state.emojiDirty = true;
+    els.emojiCustomInput.value = '';
+    renderEmojiEditor();
+  }
+
+  function saveEmojis() {
+    const list = state.pendingEmojis.slice();
+    if (!list.length) { HC.toast('이모지를 최소 1개 선택해 주세요.', 'err'); return; }
+    els.emojiSave.disabled = true;
+    state.db.ref('settings/allowedEmojis').set(list).then(function () {
+      state.emojiDirty = false;
+      renderEmojiEditor();
+      HC.toast('이모지 설정을 저장했어요.', 'ok');
+    }).catch(function (err) {
+      HC.toast('저장 실패: ' + friendlyErr(err), 'err');
+    }).finally(function () {
+      els.emojiSave.disabled = false;
+    });
+  }
+
+  /* ── 렌더: 메모 제한 ──────────────────────────────────────────────────── */
+  function syncLimitInputs() {
+    const l = state.settings.limits;
+    if (document.activeElement !== els.limitIp) els.limitIp.value = String(l.maxNotesPerIp);
+    if (document.activeElement !== els.limitName) els.limitName.value = String(l.maxNotesPerName);
+  }
+
+  function parseLimitInput(input) {
+    const n = Number(input.value);
+    if (!Number.isFinite(n) || n < 0 || n > 10000 || Math.floor(n) !== n) return null;
+    return Math.floor(n);
+  }
+
+  function saveLimits() {
+    const maxIp = parseLimitInput(els.limitIp);
+    const maxName = parseLimitInput(els.limitName);
+    if (maxIp === null || maxName === null) {
+      HC.toast('제한은 0 ~ 10000 사이의 정수로 입력해 주세요. (0 = 무제한)', 'err');
+      return;
+    }
+    els.limitsSave.disabled = true;
+    state.db.ref('settings/limits').update({ maxNotesPerIp: maxIp, maxNotesPerName: maxName }).then(function () {
+      HC.toast('메모 제한을 저장했어요.', 'ok');
+    }).catch(function (err) {
+      HC.toast('저장 실패: ' + friendlyErr(err), 'err');
+    }).finally(function () {
+      els.limitsSave.disabled = false;
+    });
+  }
+
+  /* ── 학생 메모 관리 ───────────────────────────────────────────────────── */
+  function setNotesSeason(season) {
+    if (!season) return;
+    if (state.notesSeason === season && state.notesListener) {
+      refreshSeasonSelects();
+      return;
+    }
+    state.notesSeason = season;
+    state.editingId = null;
+    if (state.notesListener) { try { state.notesListener.off(); } catch (_) {} state.notesListener = null; }
+    state.notes = {};
+    els.notesList.innerHTML = '<div class="notes-empty">메모를 불러오는 중…</div>';
+    refreshSeasonSelects();
+    const ref = state.db.ref('notes/' + season);
+    const cb = function (snap) {
+      if (state.notesSeason !== season) return;
+      const obj = {};
+      snap.forEach(function (ch) {
+        const v = ch.val();
+        if (v && typeof v === 'object') obj[ch.key] = v;
+      });
+      state.notes = obj;
+      renderNotesList();
+    };
+    ref.on('value', cb);
+    state.notesListener = { off: function () { ref.off('value', cb); } };
+  }
+
+  function banIsBanned(ipKey) {
+    const b = ipKey ? state.bans[ipKey] : null;
+    return !!(b && b.banned === true);
+  }
+
+  function noteMatchesFilter(note) {
+    const deleted = note.deleted === true;
+    if (state.filter === 'active') return !deleted;
+    if (state.filter === 'deleted') return deleted;
+    return true;
+  }
+
+  function noteMatchesSearch(id, note) {
+    const q = state.search.trim().toLowerCase();
+    if (!q) return true;
+    const hay = [note.name, note.nameKey, note.text, note.ip, note.ipKey, id].join(' ').toLowerCase();
+    return hay.indexOf(q) >= 0;
+  }
+
+  function renderNotesList() {
+    const season = state.notesSeason;
+    if (!season) {
+      els.notesSummary.textContent = '—';
+      els.notesList.innerHTML = '<div class="notes-empty">시즌을 선택해 주세요.</div>';
+      return;
+    }
+    const entries = Object.keys(state.notes).map(function (id) { return { id: id, note: state.notes[id] }; });
+    entries.sort(function (a, b) { return (b.note.createdAt || 0) - (a.note.createdAt || 0); });
+    const total = entries.length;
+    const deletedCount = entries.filter(function (e) { return e.note.deleted === true; }).length;
+    const activeCount = total - deletedCount;
+    const shown = entries.filter(function (e) {
+      return noteMatchesFilter(e.note) && noteMatchesSearch(e.id, e.note);
+    });
+
+    els.notesSummary.textContent = season + ' · 전체 ' + total + ' · 활성 ' + activeCount + ' · 삭제됨 ' + deletedCount +
+      (state.search.trim() ? ' · 표시 ' + shown.length : '');
+
+    if (!entries.length) {
+      els.notesList.innerHTML = '<div class="notes-empty">이 시즌에는 아직 메모가 없어요.</div>';
+      return;
+    }
+    if (!shown.length) {
+      els.notesList.innerHTML = '<div class="notes-empty">조건에 맞는 메모가 없어요.</div>';
+      return;
+    }
+
+    els.notesList.innerHTML = shown.map(function (e) {
+      const n = e.note;
+      const id = e.id;
+      const deleted = n.deleted === true;
+      const banned = banIsBanned(n.ipKey);
+      const badges = [];
+      if (deleted) badges.push('<span class="badge deleted">삭제됨</span>');
+      else if (n.restoredAt) badges.push('<span class="badge restored">복구됨</span>');
+      if (n.editedAt) badges.push('<span class="badge warn">편집됨</span>');
+      if (banned) badges.push('<span class="badge deleted">IP 차단됨</span>');
+
+      if (state.editingId === id) {
+        return '<article class="note-item' + (deleted ? ' is-deleted' : '') + '" data-id="' + HC.esc(id) + '">' +
+          '<div class="ni-top"><strong class="ni-name">' + HC.esc(n.name || '') + '</strong>' + badges.join('') +
+          '<span class="ni-time">' + HC.esc(HC.fmtDateTime(n.createdAt)) + '</span></div>' +
+          '<div class="ni-edit">' +
+          '<input type="text" data-edit="name" maxlength="30" value="' + HC.esc(n.name || '') + '" aria-label="이름 수정" />' +
+          '<textarea data-edit="text" maxlength="500" aria-label="메모 수정">' + HC.esc(n.text || '') + '</textarea>' +
+          '<div class="ni-actions">' +
+          '<button class="btn tiny primary" type="button" data-act="save-edit">저장</button>' +
+          '<button class="btn tiny ghost" type="button" data-act="cancel-edit">취소</button>' +
+          '</div></div></article>';
+      }
+
+      return '<article class="note-item' + (deleted ? ' is-deleted' : '') + '" data-id="' + HC.esc(id) + '">' +
+        '<div class="ni-top"><strong class="ni-name">' + HC.esc(n.name || '') + '</strong>' + badges.join('') +
+        '<span class="ni-time">' + HC.esc(HC.fmtDateTime(n.createdAt)) + '</span></div>' +
+        '<p class="ni-text">' + HC.esc(n.text || '') + '</p>' +
+        '<div class="ni-meta"><span>IP <code>' + HC.esc(n.ip || 'unknown') + '</code></span>' +
+        '<span>key <code>' + HC.esc(n.ipKey || '—') + '</code></span>' +
+        (n.deletedAt ? '<span>삭제 ' + HC.esc(HC.fmtDateTime(n.deletedAt)) + '</span>' : '') +
+        (n.restoredAt ? '<span>복구 ' + HC.esc(HC.fmtDateTime(n.restoredAt)) + '</span>' : '') +
+        '</div>' +
+        '<div class="ni-actions">' +
+        '<button class="btn tiny ghost" type="button" data-act="edit">편집</button>' +
+        (deleted
+          ? '<button class="btn tiny green" type="button" data-act="restore">복구</button>'
+          : '<button class="btn tiny danger" type="button" data-act="delete">삭제</button>') +
+        (banned
+          ? '<button class="btn tiny ghost" type="button" data-act="unban">차단 해제</button>'
+          : '<button class="btn tiny ghost" type="button" data-act="ban">IP 차단</button>') +
+        '</div></article>';
+    }).join('');
+  }
+
+  function handleNoteAction(ev) {
+    const btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!btn) return;
+    const act = btn.getAttribute('data-act');
+    const item = btn.closest('.note-item');
+    if (!item) return;
+    const id = item.getAttribute('data-id');
+    const note = state.notes[id];
+    if (!note || !state.notesSeason) return;
+    const season = state.notesSeason;
+    const ref = state.db.ref('notes/' + season + '/' + id);
+
+    if (act === 'edit') {
+      state.editingId = id;
+      renderNotesList();
+      const input = els.notesList.querySelector('.note-item[data-id="' + String(id).replace(/"/g, '\\"') + '"] [data-edit="name"]');
+      if (input) input.focus();
+      return;
+    }
+    if (act === 'cancel-edit') {
+      state.editingId = null;
+      renderNotesList();
+      return;
+    }
+    if (act === 'save-edit') {
+      const nameEl = item.querySelector('[data-edit="name"]');
+      const textEl = item.querySelector('[data-edit="text"]');
+      const name = nameEl ? nameEl.value.trim() : '';
+      const text = textEl ? textEl.value.trim() : '';
+      if (!name) { HC.toast('이름을 입력해 주세요.', 'err'); return; }
+      if (name.length > HC.MAX_NAME_LEN) { HC.toast('이름은 최대 ' + HC.MAX_NAME_LEN + '자까지 쓸 수 있어요.', 'err'); return; }
+      if (!text) { HC.toast('메모 내용을 입력해 주세요.', 'err'); return; }
+      if (text.length > HC.MAX_TEXT_LEN) { HC.toast('메모는 최대 ' + HC.MAX_TEXT_LEN + '자까지 쓸 수 있어요.', 'err'); return; }
+      ref.update(HC.editPayload(state.uid, Date.now(), name, text)).then(function () {
+        state.editingId = null;
+        HC.toast('메모를 수정했어요.', 'ok');
+        renderNotesList();
+      }).catch(function (err) { HC.toast('수정 실패: ' + friendlyErr(err), 'err'); });
+      return;
+    }
+    if (act === 'delete') {
+      if (!window.confirm('이 메모를 삭제할까요?\n삭제해도 [삭제됨] 탭에서 복구할 수 있어요.')) return;
+      ref.update(HC.softDeletePayload(state.uid, Date.now())).then(function () {
+        HC.toast('메모를 삭제했어요. (복구 가능)', 'ok');
+      }).catch(function (err) { HC.toast('삭제 실패: ' + friendlyErr(err), 'err'); });
+      return;
+    }
+    if (act === 'restore') {
+      ref.update(HC.restorePayload(state.uid, Date.now())).then(function () {
+        HC.toast('메모를 복구했어요.', 'ok');
+      }).catch(function (err) { HC.toast('복구 실패: ' + friendlyErr(err), 'err'); });
+      return;
+    }
+    if (act === 'ban') { banIp(note.ip, note.ipKey); return; }
+    if (act === 'unban') { unbanIp(note.ip, note.ipKey); return; }
+  }
+
+  /* ── IP 차단 목록 ─────────────────────────────────────────────────────── */
+  function banIp(ip, ipKey) {
+    if (!ipKey) { HC.toast('IP 키가 없어 차단할 수 없어요.', 'err'); return; }
+    const label = ip || ipKey;
+    if (!window.confirm('IP ' + label + ' 를 차단할까요?\n차단된 IP 는 메모와 이모지를 보낼 수 없습니다.')) return;
+    state.db.ref('ipBans/' + ipKey).update(HC.banPayload(state.uid, ip, true)).then(function () {
+      HC.toast('IP ' + label + ' 를 차단했어요.', 'ok');
+    }).catch(function (err) {
+      HC.toast('차단 실패: ' + friendlyErr(err), 'err');
+    });
+  }
+
+  function unbanIp(ip, ipKey) {
+    if (!ipKey) return;
+    const label = ip || ipKey;
+    if (!window.confirm('IP ' + label + ' 의 차단을 해제할까요?')) return;
+    state.db.ref('ipBans/' + ipKey).update(HC.banPayload(state.uid, ip, false)).then(function () {
+      HC.toast('IP ' + label + ' 의 차단을 해제했어요.', 'ok');
+    }).catch(function (err) {
+      HC.toast('차단 해제 실패: ' + friendlyErr(err), 'err');
+    });
+  }
+
+  function renderBanList() {
+    const keys = Object.keys(state.bans).sort(function (a, b) {
+      return ((state.bans[b] && state.bans[b].updatedAt) || 0) - ((state.bans[a] && state.bans[a].updatedAt) || 0);
+    });
+    const bannedCount = keys.filter(function (k) { return banIsBanned(k); }).length;
+    els.banCount.textContent = '차단 ' + bannedCount + '개 · 기록 ' + keys.length + '개';
+    if (!keys.length) {
+      els.banList.innerHTML = '<div class="list-empty">아직 차단하거나 해제한 IP 가 없어요.</div>';
+      return;
+    }
+    els.banList.innerHTML = keys.map(function (k) {
+      const b = state.bans[k] || {};
+      const banned = b.banned === true;
+      return '<div class="ban-row" data-ipkey="' + HC.esc(k) + '">' +
+        '<span class="br-ip">' + HC.esc(b.ip || '—') + '</span>' +
+        (banned ? '<span class="badge deleted">차단됨</span>' : '<span class="badge">해제됨</span>') +
+        '<span class="grow"></span>' +
+        '<span class="br-time">' + HC.esc(HC.fmtDateTime(b.updatedAt)) + '</span>' +
+        '<button class="btn tiny ghost" type="button" data-act="' + (banned ? 'unban' : 'ban') + '" data-ipkey="' + HC.esc(k) + '" data-ip="' + HC.esc(b.ip || '') + '">' +
+        (banned ? '차단 해제' : '다시 차단') + '</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  function handleBanAction(ev) {
+    const btn = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!btn) return;
+    const act = btn.getAttribute('data-act');
+    const ipKey = btn.getAttribute('data-ipkey');
+    const ip = btn.getAttribute('data-ip');
+    if (act === 'ban') banIp(ip, ipKey);
+    else if (act === 'unban') unbanIp(ip, ipKey);
+  }
+
+  /* ── 접속 기록 ────────────────────────────────────────────────────────── */
+  function setLogSeason(season) {
+    if (!season) return;
+    state.logSeason = season;
+    if (state.logsListener) { try { state.logsListener.off(); } catch (_) {} state.logsListener = null; }
+    state.logs = [];
+    els.logList.innerHTML = '<div class="list-empty">기록을 불러오는 중…</div>';
+    refreshSeasonSelects();
+    const q = state.db.ref('visitorLogs/' + season).orderByChild('createdAt').limitToLast(50);
+    const cb = function (snap) {
+      if (state.logSeason !== season) return;
+      const arr = [];
+      snap.forEach(function (ch) {
+        const v = ch.val();
+        if (v && typeof v === 'object') arr.push(Object.assign({ id: ch.key }, v));
+      });
+      arr.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      state.logs = arr;
+      renderLogList();
+    };
+    q.on('value', cb);
+    state.logsListener = { off: function () { q.off('value', cb); } };
+  }
+
+  function renderLogList() {
+    if (!state.logs.length) {
+      els.logList.innerHTML = '<div class="list-empty">아직 접속 기록이 없어요.</div>';
+      return;
+    }
+    els.logList.innerHTML = state.logs.map(function (l) {
+      const banned = banIsBanned(l.ipKey);
+      return '<div class="log-row">' +
+        '<span class="lr-ip">' + HC.esc(l.ip || 'unknown') + '</span>' +
+        (banned ? '<span class="badge deleted">차단됨</span>' : '') +
+        '<span class="badge">' + HC.esc(l.path || '/') + '</span>' +
+        '<span class="grow"></span>' +
+        '<span class="lr-time">' + HC.esc(HC.fmtDateTime(l.createdAt)) + '</span>' +
+        '<button class="btn tiny ghost" type="button" data-act="' + (banned ? 'unban' : 'ban') + '" data-ipkey="' + HC.esc(l.ipKey || '') + '" data-ip="' + HC.esc(l.ip || '') + '">' +
+        (banned ? '차단 해제' : 'IP 차단') + '</button>' +
+        '</div>';
+    }).join('');
+  }
+
+  /* ── 이벤트 연결 ──────────────────────────────────────────────────────── */
+  function wireEvents() {
+    /* 로그인 / 로그아웃 */
+    els.loginForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      if (!state.auth) return;
+      const email = els.emailInput.value.trim();
+      const pass = els.passwordInput.value;
+      if (!email || !pass) { setLoginMsg('이메일과 비밀번호를 입력해 주세요.'); return; }
+      els.loginBtn.disabled = true;
+      els.loginBtn.textContent = '로그인 중…';
+      setLoginMsg('');
+      state.auth.signInWithEmailAndPassword(email, pass).then(function () {
+        els.passwordInput.value = '';
+      }).catch(function (err) {
+        setLoginMsg(loginErr(err));
+      }).finally(function () {
+        els.loginBtn.disabled = false;
+        els.loginBtn.textContent = '로그인';
+      });
+    });
+    els.signOutBtn.addEventListener('click', function () { if (state.auth) state.auth.signOut(); });
+    els.denySignOutBtn.addEventListener('click', function () { if (state.auth) state.auth.signOut(); });
+
+    /* 음악 — 재생 모드 */
+    els.modeList.addEventListener('click', function () { setPlayerMode('list'); });
+    els.modeEmbed.addEventListener('click', function () { setPlayerMode('embed'); });
+    els.embedApplyBtn.addEventListener('click', applyEmbed);
+    els.embedVideoInput.addEventListener('input', function () { state.embedDirty = true; });
+    els.embedTitleInput.addEventListener('input', function () { state.embedDirty = true; });
+    els.embedVideoInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); applyEmbed(); }
+    });
+    els.embedTitleInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); applyEmbed(); }
+    });
+    els.embedLoopCheck.addEventListener('change', function () {
+      const checked = els.embedLoopCheck.checked;
+      state.db.ref('settings/player').update({ embedLoop: checked, updatedAt: Date.now() }).catch(function (err) {
+        HC.toast('반복 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* 음악 */
+    els.musicPrev.addEventListener('click', function () {
+      const p = state.settings.player;
+      const n = state.tracks.length;
+      if (!n || p.mode === 'embed') return;
+      writePlayer({ trackIndex: HC.mod(p.trackIndex - 1, n), isPlaying: true, command: 'prev' });
+    });
+    els.musicNext.addEventListener('click', function () {
+      const p = state.settings.player;
+      const n = state.tracks.length;
+      if (!n || p.mode === 'embed') return;
+      writePlayer({ trackIndex: HC.mod(p.trackIndex + 1, n), isPlaying: true, command: 'next' });
+    });
+    els.musicToggle.addEventListener('click', function () {
+      const p = state.settings.player;
+      const np = !p.isPlaying;
+      writePlayer({ isPlaying: np, command: np ? 'play' : 'pause' });
+    });
+    els.musicRestart.addEventListener('click', function () {
+      writePlayer({ isPlaying: true, command: 'restart' });
+    });
+    els.musicVol.addEventListener('input', function () {
+      const v = Math.round(Number(els.musicVol.value) || 0);
+      els.musicVolOut.textContent = v + '%';
+      els.musicVol.style.setProperty('--vol', v + '%');
+      writeVolumeDebounced(v);
+    });
+    els.musicSelect.addEventListener('change', function () {
+      const idx = Number(els.musicSelect.value);
+      if (!Number.isFinite(idx) || !state.tracks.length || state.settings.player.mode === 'embed') return;
+      writePlayer({ trackIndex: idx, isPlaying: true, command: 'select' });
+    });
+
+    /* 배경 */
+    els.bgPrev.addEventListener('click', function () { stepBackground(-1); });
+    els.bgNext.addEventListener('click', function () { stepBackground(1); });
+
+    /* 시즌 */
+    els.seasonSave.addEventListener('click', function () {
+      const custom = els.seasonCustom.value.trim().toLowerCase();
+      const chosen = custom || els.seasonSelect.value;
+      if (!HC.SEASON_RE.test(chosen)) {
+        HC.toast('시즌 이름은 영문 소문자·숫자·-·_ 로 1~24자여야 해요. (예: christmas)', 'err');
+        return;
+      }
+      const cur = state.settings.season;
+      const jobs = [state.db.ref('settings/season').set(chosen)];
+      if (chosen !== cur) {
+        jobs.push(state.db.ref('settings/background').update({ index: 0, updatedAt: Date.now() }));
+      }
+      els.seasonSave.disabled = true;
+      Promise.all(jobs).then(function () {
+        els.seasonCustom.value = '';
+        HC.toast('시즌을 ' + chosen + ' 으로 저장했어요.', 'ok');
+      }).catch(function (err) {
+        HC.toast('시즌 저장 실패: ' + friendlyErr(err), 'err');
+      }).finally(function () {
+        els.seasonSave.disabled = false;
+      });
+    });
+
+    /* 이모지 */
+    els.emojiGrid.addEventListener('click', function (ev) {
+      const chip = ev.target.closest ? ev.target.closest('.emoji-chip') : null;
+      if (!chip) return;
+      togglePendingEmoji(chip.getAttribute('data-emoji'));
+    });
+    els.emojiAddBtn.addEventListener('click', addCustomEmoji);
+    els.emojiCustomInput.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); addCustomEmoji(); }
+    });
+    els.emojiPreview.addEventListener('click', function (ev) {
+      const rm = ev.target.closest ? ev.target.closest('[data-remove-emoji]') : null;
+      if (!rm) return;
+      const i = state.pendingEmojis.indexOf(rm.getAttribute('data-remove-emoji'));
+      if (i >= 0) {
+        state.pendingEmojis.splice(i, 1);
+        state.emojiDirty = true;
+        renderEmojiEditor();
+      }
+    });
+    els.emojiSave.addEventListener('click', saveEmojis);
+
+    /* 제한 */
+    els.limitsSave.addEventListener('click', saveLimits);
+
+    /* 메모 관리 */
+    els.notesSeasonSelect.addEventListener('change', function () {
+      const val = els.notesSeasonSelect.value;
+      state.notesFollow = (val === state.settings.season);
+      setNotesSeason(val);
+    });
+    els.notesFilterTabs.addEventListener('click', function (ev) {
+      const tab = ev.target.closest ? ev.target.closest('.tab') : null;
+      if (!tab) return;
+      state.filter = tab.getAttribute('data-filter') || 'all';
+      HC.$$('.tab', els.notesFilterTabs).forEach(function (t) {
+        t.classList.toggle('active', t === tab);
+      });
+      renderNotesList();
+    });
+    els.notesSearch.addEventListener('input', function () {
+      state.search = els.notesSearch.value;
+      renderNotesList();
+    });
+    els.notesList.addEventListener('click', handleNoteAction);
+
+    /* 차단 목록 / 기록 */
+    els.banList.addEventListener('click', handleBanAction);
+    els.logList.addEventListener('click', handleBanAction);
+    els.logSeasonSelect.addEventListener('change', function () {
+      setLogSeason(els.logSeasonSelect.value);
+    });
+  }
+
+  /* ── 관리자 시작 / 구독 ───────────────────────────────────────────────── */
+  function startAdmin() {
+    detachAll();
+    state.editingId = null;
+    state.emojiDirty = false;
+    state.embedDirty = false;
+    state.embedFetching = false;
+    state.notesSeason = null;
+    state.notesFollow = true;
+    state.notes = {};
+    state.notesAllSeasons = [];
+    state.logSeason = null;
+    state.assetSeason = null;
+    state.tracks = [];
+    state.manifest = { season: 'christmas', default: '0.png', files: ['0.png'] };
+    state.filter = 'all';
+    state.search = '';
+    els.notesSearch.value = '';
+    HC.$$('.tab', els.notesFilterTabs).forEach(function (t) {
+      t.classList.toggle('active', t.getAttribute('data-filter') === 'all');
+    });
+
+    /* settings */
+    const settingsRef = state.db.ref('settings');
+    onVal(settingsRef, 'value', function (snap) {
+      const prevSeason = state.settings.season;
+      const hadSettings = state.booted;
+      state.settings = HC.normalizeSettings(snap.val());
+      state.booted = true;
+      renderAll(hadSettings && prevSeason !== state.settings.season);
+    });
+
+    /* ipBans */
+    const bansRef = state.db.ref('ipBans');
+    onVal(bansRef, 'value', function (snap) {
+      const obj = snap.val();
+      state.bans = obj && typeof obj === 'object' ? obj : {};
+      renderBanList();
+      renderLogList();
+      renderNotesList();
+    });
+
+    discoverSeasons();
+  }
+
+  /* ── 인증 ─────────────────────────────────────────────────────────────── */
+  function bindAuth() {
+    state.auth.onAuthStateChanged(function (user) {
+      const token = ++state.authToken;
+      if (!user) {
+        detachAll();
+        state.uid = null;
+        state.email = null;
+        state.booted = false;
+        state.notesSeason = null;
+        state.notesListener = null;
+        state.logsListener = null;
+        showView('login');
+        return;
+      }
+      HC.isAdminRole(user.uid).then(function (ok) {
+        if (token !== state.authToken) return;
+        if (!ok) {
+          detachAll();
+          state.uid = null;
+          els.denyUid.textContent = user.uid;
+          showView('deny');
+          return;
+        }
+        state.uid = user.uid;
+        state.email = user.email || '';
+        els.whoEmail.textContent = user.email || user.uid;
+        els.whoEmail.title = user.uid;
+        showView('admin');
+        startAdmin();
+      });
+    });
+  }
+
+  /* ── 부트 ─────────────────────────────────────────────────────────────── */
+  function boot() {
+    if (!HC.initFirebase() || !HC.auth) {
+      els.configError.hidden = false;
+      els.loginBtn.disabled = true;
+      return;
+    }
+    state.db = HC.db;
+    state.auth = HC.auth;
+
+    HC.loadSeasons().then(function (res) {
+      state.seasons = res.seasons;
+      refreshSeasonSelects();
+      renderSeasonSection();
+    });
+
+    wireEvents();
+    bindAuth();
+  }
+
+  boot();
+})();
