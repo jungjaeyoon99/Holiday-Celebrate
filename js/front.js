@@ -25,6 +25,8 @@
     npTitle: $('#npTitle'),
     npArtist: $('#npArtist'),
     unlockBadge: $('#unlockBadge'),
+    playerDock: $('#playerDock'),
+    bgNextBtn: $('#bgNextBtn'),
     pdTitle: $('#pdTitle'),
     pdSub: $('#pdSub'),
     btnPrev: $('#btnPrev'),
@@ -111,6 +113,7 @@
     uid: null,
     unlockTimer: null,
     localHintShown: false,
+    frontControlsLocked: false,
     sound: HC.createSoundKit(),
   };
 
@@ -131,6 +134,8 @@
     syncPlayer(s.player, false);
     applyNoteScrollSettings();
     applyQrVisibility();
+    applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
+    applyBackgroundNextButton();
   }
 
   function loadSeasonAssets(season) {
@@ -667,6 +672,7 @@
 
   /* ── 관리자 인증 시 DB 에 기록 (리퀴드 글래스 플레이어 버튼) ─────────── */
   function writePlayerAsAdmin(patch) {
+    if (state.frontControlsLocked) return;
     const p = state.dbPlayer || HC.defaultSettings().player;
     const sliderVal = Number(els.volSlider.value);
     const next = {
@@ -687,11 +693,12 @@
   }
 
   const persistVolumeDebounced = HC.debounce(function (v) {
-    if (!state.isAdmin) return;
+    if (!state.isAdmin || state.frontControlsLocked) return;
     state.db.ref('settings/player').update({ volume: Math.round(v), updatedAt: Date.now() }).catch(function () {});
   }, 220);
 
   function control(cmd) {
+    if (state.frontControlsLocked) return; /* 관리자가 전자칠판 조작을 잠금 */
     const n = state.tracks.length;
     if (state.isEmbed) {
       /* 임베드 모드: 재생/일시정지 · (관리자면) DB 반영. 이전/ 다음은 플레이리스트 전용 */
@@ -855,6 +862,19 @@
     return (window.performance && typeof window.performance.now === 'function') ? window.performance.now() : Date.now();
   }
 
+  /* 스크롤 위치에 따라 위·아래 페이드 마스크 클래스를 갱신 */
+  function updateNoteFades(col) {
+    if (!col) return;
+    const max = colMax(col);
+    if (max <= 2) {
+      col.classList.remove('has-top-fade', 'has-bottom-fade');
+      return;
+    }
+    const top = col.scrollTop;
+    col.classList.toggle('has-top-fade', top > 4);
+    col.classList.toggle('has-bottom-fade', top < max - 4);
+  }
+
   /* 스크롤 가능한 열에만 페이드 마스크를 켜고, 넘치는 열이 있는지 돌려준다 */
   function refreshNoteOverflow() {
     let overflow = false;
@@ -863,6 +883,7 @@
       const has = colMax(col) > 2;
       if (has) overflow = true;
       col.classList.toggle('is-scrollable', has);
+      updateNoteFades(col);
     });
     return overflow;
   }
@@ -933,6 +954,7 @@
         st.frac[i] -= whole;
         col.scrollTop = HC.clamp(col.scrollTop + whole, 0, max);
       }
+      updateNoteFades(col);
       const top = col.scrollTop;
       if (st.dir > 0 ? top < max - NOTE_SCROLL_EDGE : top > NOTE_SCROLL_EDGE) atEnd = false;
     }
@@ -965,6 +987,7 @@
       col.addEventListener('touchend', endTouch, { passive: true });
       col.addEventListener('touchcancel', endTouch, { passive: true });
       col.addEventListener('scroll', function () {
+        updateNoteFades(col);
         if (st.touchActive) markNoteUserInteract();
       }, { passive: true });
 
@@ -988,6 +1011,7 @@
         if (!st.dragging || st.dragCol !== col || ev.pointerId !== st.dragPointer) return;
         const dy = ev.clientY - st.dragStartY;
         col.scrollTop = HC.clamp(st.dragStartTop - dy, 0, colMax(col));
+        updateNoteFades(col);
         ev.preventDefault();
       });
 
@@ -1049,6 +1073,48 @@
     const show = !state.qrFailed && !!(state.settings.qrCode && state.settings.qrCode.enabled);
     els.qrCard.classList.toggle('is-hidden', !show);
     els.qrCard.setAttribute('aria-hidden', String(!show));
+  }
+
+  /* ── 전자칠판 음악·볼륨 조작 잠금 (admin 설정) ─────────────────────────── */
+  function applyFrontControlsLock(locked) {
+    const on = locked === true;
+    state.frontControlsLocked = on;
+    document.body.classList.toggle('front-controls-locked', on);
+    if (!els.playerDock) return;
+    els.playerDock.classList.toggle('is-hidden', on);
+    els.playerDock.setAttribute('aria-hidden', String(on));
+    if (on) els.playerDock.setAttribute('inert', ''); else els.playerDock.removeAttribute('inert');
+    try { els.playerDock.inert = on; } catch (_) {}
+    if (els.btnPrev) els.btnPrev.disabled = on;
+    if (els.btnPlay) els.btnPlay.disabled = on;
+    if (els.btnNext) els.btnNext.disabled = on;
+    if (els.volSlider) els.volSlider.disabled = on;
+  }
+
+  /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만) ───── */
+  function backgroundNextAllowed() {
+    return !!(state.settings.frontControls && state.settings.frontControls.allowBackgroundNext === true);
+  }
+  function applyBackgroundNextButton() {
+    if (!els.bgNextBtn) return;
+    const allow = backgroundNextAllowed();
+    els.bgNextBtn.classList.toggle('is-hidden', !allow);
+    els.bgNextBtn.setAttribute('aria-hidden', String(!allow));
+    els.bgNextBtn.disabled = !allow;
+    try { els.bgNextBtn.inert = !allow; } catch (_) {}
+  }
+  function advanceFrontBackground() {
+    if (!backgroundNextAllowed()) return; /* 잠겨 있으면 절대 쓰지 않음 */
+    const files = (state.manifest && state.manifest.files) || [];
+    const count = files.length;
+    if (count <= 0) return;
+    const cur = HC.mod(Number(state.settings.background && state.settings.background.index) || 0, count);
+    const next = HC.mod(cur + 1, count);
+    /* 규칙이 허용하는 필드는 index · updatedAt 둘뿐 — 다른 설정은 절대 건드리지 않음 */
+    state.db.ref('settings/background').update({ index: next, updatedAt: HC.serverTimestamp() }).catch(function (err) {
+      console.warn('[HC] background advance failed', err);
+      HC.toast('배경을 넘기지 못했어요. 잠시 후 다시 시도해 주세요.', 'err');
+    });
   }
 
   function updateBubble(id, note) {
@@ -1202,6 +1268,7 @@
     els.unlockBadge.addEventListener('click', onGesture);
 
     els.volSlider.addEventListener('input', function () {
+      if (state.frontControlsLocked) return; /* 잠기면 볼륨 조절 불가 */
       const v = Number(els.volSlider.value);
       applyVolume(v);
       persistVolumeDebounced(v);
@@ -1210,6 +1277,7 @@
     els.btnPrev.addEventListener('click', function () { control('prev'); });
     els.btnPlay.addEventListener('click', function () { control('toggle'); });
     els.btnNext.addEventListener('click', function () { control('next'); });
+    if (els.bgNextBtn) els.bgNextBtn.addEventListener('click', advanceFrontBackground);
 
     els.audio.addEventListener('ended', function () { if (state.usingLocal) advanceTrack('ended'); });
     els.audio.addEventListener('playing', function () { state.errorSkipCount = 0; hideUnlockBadge(); });

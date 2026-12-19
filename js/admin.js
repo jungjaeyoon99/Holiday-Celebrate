@@ -88,6 +88,13 @@
     qrEnabledText: $('#qrEnabledText'),
     qrTargetUrl: $('#qrTargetUrl'),
 
+    /* 전자칠판 음악·볼륨 조작 잠금 / 다음 배경 넘기기 허용 */
+    frontLockState: $('#frontLockState'),
+    frontLockToggle: $('#frontLockToggle'),
+    frontLockText: $('#frontLockText'),
+    bgNextAllowToggle: $('#bgNextAllowToggle'),
+    bgNextAllowText: $('#bgNextAllowText'),
+
     /* 메모 */
     notesSummary: $('#notesSummary'),
     notesSeasonSelect: $('#notesSeasonSelect'),
@@ -234,6 +241,7 @@
     syncLimitInputs();
     renderNoteScrollSection();
     renderQrSection();
+    renderFrontLockSection();
     refreshSeasonSelects();
 
     const season = state.settings.season;
@@ -431,7 +439,7 @@
     const files = state.manifest.files && state.manifest.files.length ? state.manifest.files : ['0.png'];
     const idx = HC.mod(state.settings.background.index, files.length);
     const next = HC.mod(idx + delta, files.length);
-    state.db.ref('settings/background').update({ index: next, updatedAt: Date.now() }).catch(function (err) {
+    state.db.ref('settings/background').update({ index: next, updatedAt: HC.serverTimestamp() }).catch(function (err) {
       HC.toast('배경 변경 실패: ' + friendlyErr(err), 'err');
     });
   }
@@ -575,6 +583,19 @@
     els.qrEnabledToggle.setAttribute('aria-pressed', String(on));
     els.qrEnabledText.textContent = on ? '표시 중' : '숨김';
     els.qrState.textContent = on ? '전자칠판에 표시 중' : '숨김';
+  }
+
+  /* ── 렌더: 전자칠판 음악·볼륨 조작 잠금 / 다음 배경 넘기기 허용 ─────────────── */
+  function renderFrontLockSection() {
+    const locked = !!state.settings.frontControls.locked;
+    els.frontLockToggle.classList.toggle('on', locked);
+    els.frontLockToggle.setAttribute('aria-pressed', String(locked));
+    els.frontLockText.textContent = locked ? '잠금됨' : '허용 중';
+    els.frontLockState.textContent = locked ? '잠금됨 · 전자칠판 조작 불가' : '허용 중 · 전자칠판에서 조작 가능';
+    const bgNext = !!state.settings.frontControls.allowBackgroundNext;
+    els.bgNextAllowToggle.classList.toggle('on', bgNext);
+    els.bgNextAllowToggle.setAttribute('aria-pressed', String(bgNext));
+    els.bgNextAllowText.textContent = bgNext ? '허용 중' : '차단됨';
   }
 
   /* ── 학생 메모 관리 ───────────────────────────────────────────────────── */
@@ -945,7 +966,7 @@
       const cur = state.settings.season;
       const jobs = [state.db.ref('settings/season').set(chosen)];
       if (chosen !== cur) {
-        jobs.push(state.db.ref('settings/background').update({ index: 0, updatedAt: Date.now() }));
+        jobs.push(state.db.ref('settings/background').update({ index: 0, updatedAt: HC.serverTimestamp() }));
       }
       els.seasonSave.disabled = true;
       Promise.all(jobs).then(function () {
@@ -1027,6 +1048,36 @@
         state.settings.qrCode.enabled = prev;
         renderQrSection();
         HC.toast('QR 표시 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* 전자칠판 음악·볼륨 조작 잠금 */
+    els.frontLockToggle.addEventListener('click', function () {
+      const prev = !!state.settings.frontControls.locked;
+      const next = !prev;
+      state.settings.frontControls.locked = next;
+      renderFrontLockSection();
+      state.db.ref('settings/frontControls').update({ locked: next }).then(function () {
+        HC.toast(next ? '전자칠판 음악·볼륨 조작을 잠갔어요. 하단 UI가 사라집니다.' : '전자칠판 음악·볼륨 조작 잠금을 풀었어요. 하단 UI가 다시 나타납니다.', 'ok');
+      }).catch(function (err) {
+        state.settings.frontControls.locked = prev;
+        renderFrontLockSection();
+        HC.toast('전자칠판 조작 잠금 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* 전자칠판에서 다음 배경 넘기기 허용 */
+    els.bgNextAllowToggle.addEventListener('click', function () {
+      const prev = !!state.settings.frontControls.allowBackgroundNext;
+      const next = !prev;
+      state.settings.frontControls.allowBackgroundNext = next;
+      renderFrontLockSection();
+      state.db.ref('settings/frontControls').update({ allowBackgroundNext: next }).then(function () {
+        HC.toast(next ? '전자칠판에서 다음 배경 넘기기를 허용했어요. 작은 버튼이 생깁니다.' : '전자칠판에서 다음 배경 넘기기를 차단했어요. 버튼이 사라집니다.', 'ok');
+      }).catch(function (err) {
+        state.settings.frontControls.allowBackgroundNext = prev;
+        renderFrontLockSection();
+        HC.toast('다음 배경 넘기기 설정 저장 실패: ' + friendlyErr(err), 'err');
       });
     });
 

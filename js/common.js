@@ -130,6 +130,7 @@
       background: { index: 0 },
       notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
       qrCode: { enabled: true },
+      frontControls: { locked: false, allowBackgroundNext: false },
     };
   };
 
@@ -162,6 +163,7 @@
     const bg = r.background && typeof r.background === 'object' ? r.background : {};
     const ns = r.notesScroll && typeof r.notesScroll === 'object' ? r.notesScroll : {};
     const qr = r.qrCode && typeof r.qrCode === 'object' ? r.qrCode : {};
+    const fc = r.frontControls && typeof r.frontControls === 'object' ? r.frontControls : {};
     const nsSpeedRaw = (ns.speed === null || ns.speed === undefined || ns.speed === '') ? NaN : Number(ns.speed);
     const nsSpeed = Number.isFinite(nsSpeedRaw)
       ? Math.round(HC.clamp(nsSpeedRaw, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX))
@@ -196,6 +198,10 @@
       },
       qrCode: {
         enabled: qr.enabled !== false,
+      },
+      frontControls: {
+        locked: fc.locked === true,
+        allowBackgroundNext: fc.allowBackgroundNext === true,
       },
     };
   };
@@ -466,6 +472,15 @@
       }
     }
     return { unlock: unlock, pop: pop, state: function () { return ctx ? ctx.state : 'none'; } };
+  };
+
+  /* 서버 타임스탬프: RTDB 규칙의 now 와 정확히 일치하도록 ServerValue.TIMESTAMP 사용 (모의 SDK 폴백 Date.now) */
+  HC.serverTimestamp = function () {
+    const fb = global.firebase;
+    if (fb && typeof fb.database === 'function' && fb.database.ServerValue && fb.database.ServerValue.TIMESTAMP !== undefined) {
+      return fb.database.ServerValue.TIMESTAMP;
+    }
+    return Date.now();
   };
 
   HC.debounce = function (fn, ms) {

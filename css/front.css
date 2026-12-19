@@ -59,14 +59,14 @@ body.front-page {
   color: rgba(255, 255, 255, 0.68); text-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
 }
 .np-title {
-  margin-top: 14px; max-width: min(48vw, 920px);
+  margin-top: 14px; max-width: min(39vw, 820px);
   font-size: clamp(30px, 4.6vw, 70px); font-weight: 800; line-height: 1.14;
   letter-spacing: -0.02em; color: #fff;
   text-shadow: 0 8px 34px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.4);
   overflow-wrap: anywhere;
 }
 .np-artist {
-  margin-top: 14px; max-width: min(60vw, 1000px);
+  margin-top: 14px; max-width: min(36vw, 680px);
   font-size: clamp(17px, 1.9vw, 30px); font-weight: 600;
   color: rgba(255, 255, 255, 0.84); text-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
 }
@@ -89,10 +89,10 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 .notes-field {
   position: fixed; inset: 0; z-index: 3; pointer-events: none;
   display: flex; justify-content: space-between; align-items: flex-start;
-  padding: 84px 26px 190px;
+  padding: 76px 26px 186px;
 }
 .notes-col {
-  width: min(310px, 27vw); height: 100%; max-height: 100%;
+  width: clamp(320px, 27vw, 410px); height: 100%; max-height: 100%;
   display: flex; flex-direction: column; gap: 12px;
   pointer-events: auto;
   overflow-y: auto; overflow-x: hidden;
@@ -103,10 +103,20 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 }
 .notes-col::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .notes-col.dragging { cursor: grabbing; }
-/* 스크롤 내용이 있을 때만 아래쪽을 부드럽게 페이드 */
-.notes-col.is-scrollable {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 38px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 38px), transparent 100%);
+/* 스크롤 위치에 따라 위·아래 페이드 마스크를 똑똑하게 켜고 끔
+   - 맨 위(scrollTop 0)일 땐 위 페이드 없음 → 첫 쪽지가 잘리지 않음
+   - 맨 아래일 땐 아래 페이드 없음 → 마지막 쪽지가 다 보임 */
+.notes-col.is-scrollable.has-top-fade.has-bottom-fade {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36px, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 36px, #000 calc(100% - 44px), transparent 100%);
+}
+.notes-col.is-scrollable.has-top-fade:not(.has-bottom-fade) {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 36px, #000 100%);
+}
+.notes-col.is-scrollable.has-bottom-fade:not(.has-top-fade) {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 44px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 44px), transparent 100%);
 }
 /* 맨 아래로 내려왔을 때 마지막 말풍선이 페이드에 가리지 않도록 여유 공간 */
 .notes-col::after { content: ''; display: block; flex: 0 0 30px; }
@@ -206,6 +216,12 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
   backdrop-filter: blur(24px) saturate(170%); -webkit-backdrop-filter: blur(24px) saturate(170%);
   border: 1px solid rgba(255, 255, 255, 0.34);
   box-shadow: 0 20px 56px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s;
+}
+/* 관리자가 전자칠판 음악·볼륨 조작을 잠그면 하단 플레이어 UI가 사라짐 */
+.player-dock.is-hidden {
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translateX(-50%) translateY(14px) scale(0.96);
 }
 .pd-info { min-width: 0; max-width: 290px; }
 .pd-title { font-size: 15px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35); }
@@ -275,6 +291,24 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 2px 3px rgba(255, 255, 255, 0.95);
 }
 
+/* ── 다음 배경 넘기기 버튼 (관리자가 허용했을 때만, 우상단 작은 리퀴드 글래스) ── */
+.bg-next-btn {
+  position: fixed; top: 42px; right: 26px; z-index: 7;
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 12px; border-radius: 999px; cursor: pointer;
+  font-size: 12px; font-weight: 800; letter-spacing: -0.01em; color: #fff;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.09) 55%, rgba(255, 255, 255, 0.16) 100%);
+  backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s, background 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.bg-next-btn:hover { background: linear-gradient(150deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.2)); transform: translateY(-1px); }
+.bg-next-btn:active { transform: scale(0.95); }
+.bg-next-btn.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-6px) scale(0.96); }
+
 /* ── YouTube IFrame 호스트 (화면 밖처럼 보이게 — 소리만) ─────────────────── */
 .yt-host {
   position: fixed; right: 10px; bottom: 92px; width: 220px; height: 124px;
@@ -286,6 +320,7 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 @media (max-width: 960px) {
   .notes-field { padding: 70px 12px 190px; }
   .notes-col { width: 42vw; gap: 8px; }
+  .bg-next-btn { top: 40px; right: 12px; padding: 4px 9px; font-size: 11px; }
   .qr-card { width: 104px; padding: 7px 7px 7px; border-radius: 16px; gap: 3px; right: 10px; bottom: 88px; }
   .qr-box { width: 62px; height: 62px; border-radius: 8px; }
   .qr-caption { font-size: 10px; }

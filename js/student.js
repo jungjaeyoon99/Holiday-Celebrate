@@ -26,8 +26,15 @@
     recentNotes: $('#recentNotes'),
     emojiDock: $('#emojiDock'),
     dockTitle: $('#dockTitle'),
+    dockViewport: $('#dockViewport'),
+    dockPrev: $('#dockPrev'),
+    dockNext: $('#dockNext'),
+    dockDots: $('#dockDots'),
     dockButtons: $('#dockButtons'),
   };
+
+  const EMOJI_BTN_W = 52;
+  const EMOJI_GAP = 8;
 
   const state = {
     db: null,
@@ -46,6 +53,14 @@
     ipNoteCount: 0,
     lastEmojiAt: 0,
     sending: false,
+    dockKey: null,
+    dockCap: 0,
+    dockPages: 1,
+    dockPage: 0,
+    dockWidth: 0,
+    dockSmoothUntil: 0,
+    dockScrollTimer: 0,
+    dockRaf: 0,
   };
 
   /* ── UI helpers ───────────────────────────────────────────────────────── */
@@ -71,16 +86,96 @@
     }).join('');
   }
 
+  /* ── Emoji dock: one single row, paged left/right (arrows + swipe) ────── */
+  function computeDockCapacity() {
+    const w = els.dockButtons.clientWidth;
+    if (!w) return 4;
+    return Math.max(1, Math.floor((w + EMOJI_GAP) / (EMOJI_BTN_W + EMOJI_GAP)));
+  }
+
+  function buildEmojiPages(emojis, cap) {
+    if (!emojis.length) return [];
+    const pageCount = Math.ceil(emojis.length / cap);
+    const base = Math.floor(emojis.length / pageCount);
+    const rem = emojis.length % pageCount;
+    const pages = [];
+    let idx = 0;
+    for (let p = 0; p < pageCount; p++) {
+      const size = base + (p < rem ? 1 : 0);
+      pages.push(emojis.slice(idx, idx + size));
+      idx += size;
+    }
+    return pages;
+  }
+
+  function emojiButtonHtml(e) {
+    return '<button class="emoji-btn" type="button" data-emoji="' + HC.esc(e) + '" ' +
+      'aria-label="' + HC.esc(e) + ' 반응 보내기"><span aria-hidden="true">' + HC.esc(e) + '</span></button>';
+  }
+
+  function syncDockScroll() {
+    els.dockButtons.scrollLeft = state.dockPage * els.dockButtons.clientWidth;
+  }
+
+  function updateDockControls(preferPage) {
+    const scroller = els.dockButtons;
+    const w = Math.max(1, scroller.clientWidth);
+    const maxScroll = scroller.scrollWidth - scroller.clientWidth;
+    const pages = Math.max(1, state.dockPages);
+    const single = pages <= 1 || maxScroll <= 1;
+    els.emojiDock.classList.toggle('is-single', single);
+    let page = typeof preferPage === 'number' ? preferPage : Math.round(scroller.scrollLeft / w);
+    page = Math.max(0, Math.min(pages - 1, page));
+    state.dockPage = page;
+    els.dockPrev.disabled = single || page <= 0;
+    els.dockNext.disabled = single || page >= pages - 1;
+    const dots = els.dockDots.children;
+    for (let i = 0; i < dots.length; i++) dots[i].classList.toggle('active', i === page);
+  }
+
+  function goToDockPage(delta) {
+    const scroller = els.dockButtons;
+    const pages = Math.max(1, state.dockPages);
+    if (pages <= 1) return;
+    const next = Math.max(0, Math.min(pages - 1, state.dockPage + delta));
+    if (next === state.dockPage) return;
+    state.dockPage = next;
+    state.dockSmoothUntil = Date.now() + 520;
+    updateDockControls(next);
+    scroller.scrollTo({ left: next * scroller.clientWidth, behavior: 'smooth' });
+    clearTimeout(state.dockScrollTimer);
+    state.dockScrollTimer = setTimeout(function () {
+      state.dockSmoothUntil = 0;
+      updateDockControls();
+    }, 540);
+  }
+
   function renderDock() {
     const emojis = HC.emojiListFromSettings(state.settings);
-    els.dockButtons.innerHTML = emojis.map(function (e) {
-      return '<button class="emoji-btn" type="button" data-emoji="' + HC.esc(e) + '" ' +
-        'aria-label="' + HC.esc(e) + ' 반응 보내기"><span aria-hidden="true">' + HC.esc(e) + '</span></button>';
+    const cap = computeDockCapacity();
+    const key = emojis.join('\u001f') + '|' + cap;
+    if (key === state.dockKey) {
+      renderBanState();
+      return;
+    }
+    state.dockKey = key;
+    state.dockCap = cap;
+    const pages = buildEmojiPages(emojis, cap);
+    state.dockPages = Math.max(1, pages.length);
+    els.dockButtons.innerHTML = pages.map(function (page, i) {
+      return '<div class="dock-page" data-page="' + i + '">' + page.map(emojiButtonHtml).join('') + '</div>';
     }).join('');
+    els.dockDots.innerHTML = pages.length > 1 ? pages.map(function (_, i) {
+      return '<span class="dock-dot" data-dot="' + i + '"></span>';
+    }).join('') : '';
     if (!emojis.length) {
       els.dockTitle.textContent = '사용할 수 있는 이모지가 없어요';
     }
+    state.dockWidth = els.dockButtons.clientWidth;
+    state.dockPage = Math.max(0, Math.min(state.dockPage, state.dockPages - 1));
+    syncDockScroll();
     renderBanState();
+    updateDockControls();
   }
 
   function renderBanState() {
@@ -232,7 +327,7 @@
       ip: state.ip,
       ipKey: state.ipKey,
       path: '/',
-      createdAt: Date.now(),
+      createdAt: HC.serverTimestamp(),
       deleted: false,
     }).then(function () {
       try { sessionStorage.setItem(key, '1'); } catch (_) {}
@@ -249,7 +344,7 @@
         emoji: emoji,
         ip: state.ip,
         ipKey: state.ipKey,
-        createdAt: Date.now(),
+        createdAt: HC.serverTimestamp(),
         deleted: false,
       });
     }).catch(function (err) {
@@ -316,7 +411,7 @@
         text: text,
         ip: ip,
         ipKey: state.ipKey,
-        createdAt: Date.now(),
+        createdAt: HC.serverTimestamp(),
         deleted: false,
       });
 
@@ -370,6 +465,45 @@
       setTimeout(function () { btn.classList.remove('fired'); }, 160);
       sendEmoji(btn.getAttribute('data-emoji'));
     });
+
+    els.dockPrev.addEventListener('click', function () { goToDockPage(-1); });
+    els.dockNext.addEventListener('click', function () { goToDockPage(1); });
+
+    els.dockButtons.addEventListener('scroll', function () {
+      if (Date.now() < state.dockSmoothUntil) return;
+      if (state.dockRaf) return;
+      state.dockRaf = requestAnimationFrame(function () {
+        state.dockRaf = 0;
+        if (Date.now() < state.dockSmoothUntil) return;
+        updateDockControls();
+      });
+    }, { passive: true });
+    els.dockButtons.addEventListener('scrollend', function () {
+      state.dockSmoothUntil = 0;
+      clearTimeout(state.dockScrollTimer);
+      updateDockControls();
+    });
+
+    if (window.ResizeObserver) {
+      let roRaf = 0;
+      const ro = new ResizeObserver(function () {
+        if (roRaf) return;
+        roRaf = requestAnimationFrame(function () {
+          roRaf = 0;
+          const w = els.dockButtons.clientWidth;
+          const cap = computeDockCapacity();
+          if (w === state.dockWidth && cap === state.dockCap) { updateDockControls(); return; }
+          state.dockWidth = w;
+          if (cap !== state.dockCap) {
+            renderDock();
+          } else {
+            syncDockScroll();
+            updateDockControls();
+          }
+        });
+      });
+      ro.observe(els.dockButtons);
+    }
 
     /* settings: season · allowedEmojis · limits · player · background */
     state.db.ref('settings').on('value', function (snap) {

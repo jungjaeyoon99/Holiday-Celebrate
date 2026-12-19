@@ -216,6 +216,28 @@
       <p class="hint qr-target">연결 주소 <code id="qrTargetUrl">https://hc.jjy0205.site/</code></p>
     </section>
 
+    <!-- 4-3. 전자칠판 조작 권한 (음악·볼륨 잠금 · 다음 배경 넘기기 허용) -->
+    <section class="card admin-sec" id="secFrontLock" aria-labelledby="hFrontLock">
+      <div class="sec-head">
+        <h2 id="hFrontLock">🎛 전자칠판 조작 권한</h2>
+        <span class="sec-sub" id="frontLockState">—</span>
+      </div>
+      <div class="toggle-row">
+        <span class="ns-label">전자칠판 음악·볼륨 조작 잠금</span>
+        <button class="toggle-btn" id="frontLockToggle" type="button" aria-pressed="false">
+          <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="frontLockText">허용 중</span>
+        </button>
+      </div>
+      <p class="hint">켜면 /front 하단 재생·볼륨 UI가 완전히 사라져요. 음악은 관리자 설정대로 계속 자동 재생됩니다.</p>
+      <div class="toggle-row">
+        <span class="ns-label">전자칠판에서 다음 배경 넘기기 허용</span>
+        <button class="toggle-btn" id="bgNextAllowToggle" type="button" aria-pressed="false">
+          <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="bgNextAllowText">차단됨</span>
+        </button>
+      </div>
+      <p class="hint">켜면 전자칠판 오른쪽 위에 작은 <b>다음 배경</b> 버튼이 나타나요. 누르면 배경만 다음 장으로(+1 또는 처음으로) 넘어가고, 음악·볼륨·다른 설정은 바꿀 수 없어요.</p>
+    </section>
+
     <!-- 5. 메모 제한 -->
     <section class="card admin-sec" id="secLimits" aria-labelledby="hLimits">
       <div class="sec-head">

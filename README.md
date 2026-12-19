@@ -28,6 +28,7 @@
 
 - **git 태그 `backup-initial-20261219`** → 변경 전 `main` 커밋 `63335be` (`Create 0`).
 - **git 태그 `backup-before-note-scroll-20261219`** → 쪽지 스크롤·QR 기능 추가 직전 `main` 커밋 `e5ea75a`.
+- **git 태그 `backup-before-emoji-dock-20261219`** → 이모지 1줄 도크·전자칠판 확장·조작 권한·규칙 강화 직전 `main` 커밋 `97ed5bf`.
 - 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
 - 되돌리기: `git checkout <태그>` 또는 `git reset --hard <태그>`
 
@@ -103,8 +104,11 @@
   - **IP당 최대 메모 수** (`settings/limits/maxNotesPerIp`, 0=무제한) → 현재 시즌의 삭제되지 않은 메모를 세어 초과 시 안내
   - **이름당 최대 메모 수** (`settings/limits/maxNotesPerName`, 0=무제한) → 앞뒤 공백 제거 + 소문자(`nameKey`)로 비교
   - 남은 개수는 입력 폼 아래에 `이 IP 메모 2/3개 남음 · 이름당 최대 5개` 처럼 표시
-- **이모지 반응 바 (화면 하단 고정)**: 관리자가 켠 `settings/allowedEmojis` 만 버튼으로 표시 (키보드 입력 없음)
-  - 누르면 `emojis/{시즌}` 에 `{emoji, ip, ipKey, createdAt, deleted:false}` 추가, **500ms 쿨다운**
+- **이모지 반응 바 (화면 하단 고정 · 1줄 스와이프/좌우 버튼)**: 관리자가 켠 `settings/allowedEmojis` 만 버튼으로 표시 (키보드 입력 없음)
+  - **항상 한 줄(1 row)** — 화면 너비에 맞는 개수만큼 페이지로 나눠 보여 주고(모바일 390px 에서는 4·3·3, 데스크톱에서는 5·5), 남는 이모지는 **좌우 `‹` `›` 버튼** 또는 **가로 손가락 스와이프·트랙패드 가로 스크롤**로 다음 줄 페이지로 넘깁니다 (CSS scroll-snap)
+  - 맨 앞/맨 끝 페이지에서는 해당 화살표가 희미해지며 비활성화되고, 아래 점(dot)으로 현재 페이지를 표시합니다. 허용 이모지가 한 줄에 다 들어가면 화살표·점을 조용히 숨깁니다
+  - 관리자가 `allowedEmojis` 를 바꾸면 **새로고침 없이** 다시 페이지로 나누고 스크롤을 안전하게 맞춥니다 (차단 IP 는 모든 이모지 버튼 비활성 유지)
+  - 누르면 `emojis/{시즌}` 에 `{emoji, ip, ipKey, createdAt: ServerValue.TIMESTAMP, deleted:false}` 추가, **500ms 쿨다운**
 - 오른쪽 위 아주 작은 `front | admin` 링크
 
 ### 전자칠판 — `/front/`
@@ -122,7 +126,9 @@
   - `list.txt` 의 `local_file` 칸에 파일명을 적으면 그 곡은 `{시즌}/music/{파일}` 로컬 `<audio>` 로 먼저 재생되고, 파일이 없거나 오류가 나면 같은 곡을 YouTube 로 자동 폴백 (지금은 전부 비어 있어 YouTube 로 재생)
   - **단일 YouTube 임베드 모드** (`settings/player.mode === "embed"`): `embedVideoId` 영상 하나를 YouTube IFrame API 로 계속 재생합니다. `isPlaying`·`volume`·`embedLoop`(끝나면 같은 영상을 다시 `loadVideoById` 로 반복, 끄면 정지)·`restart` 를 그대로 따르고, 멈춤/오류 시 같은 영상을 최대 3회 다시 불러오기를 시도합니다. 재생 중에도 `0.png` 배경은 전체 화면 그대로 유지되고 메모·이모지도 그대로 떠요. 관리자가 `list` 로 되돌리면 52곡 플레이리스트로 바로 이어서 재생됩니다
 - **학생 메모**: `notes/{시즌}` 에서 `deleted !== true` 인 메모를 최근 것부터 최대 **60개**까지 좌우 열에 말풍선으로 표시 (`limitToLast(120)` 조회 후 활성만)
-  - 열은 화면 안에서 **세로로 스크롤(슬라이드)** 됩니다: 마우스 **드래그**, **휠·트랙패드**, 터치스크린 **손가락 스크롤** 모두 가능 (스크롤바 숨김 · 아래쪽 페이드 마스크)
+  - **넓어진 좌우 열**: 데스크톱에서 열 너비 `clamp(320px, 27vw, 410px)` (1440px 기준 389px — 기존 310px 대비 +25%, 1920px 은 410px) · 세로 여유도 확대(패딩 `76px 26px 186px`). 가운데 곡명/아티스트 최대 너비는 `39vw / 36vw` 로 조정해 **열과 곡명 텍스트 사이에 항상 깔끔한 가로 여백**을 유지합니다 (1440px 24px, 1280px 18px, 1920px 150px) — 글자를 절대 가리지 않습니다
+  - 열은 화면 안에서 **세로로 스크롤(슬라이드)** 됩니다: 마우스 **드래그**, **휠·트랙패드**, 터치스크린 **손가락 스크롤** 모두 가능 (스크롤바 숨김 · `-webkit-overflow-scrolling: touch`)
+  - **스크롤 위치에 맞춘 위·아래 페이드 마스크**: 맨 위(`scrollTop 0`)에서는 위 페이드를 끄고(첫 쪽지가 잘리지 않음), 중간에서는 `transparent 0 → #000 36px → #000 calc(100% - 44px) → transparent 100%` 로 **위·아래를 함께** 부드럽게 페이드, 맨 아래에서는 아래 페이드를 끕니다(`.has-top-fade` / `.has-bottom-fade` / `.is-scrollable` 클래스 자동 갱신 — 자동 스크롤 중에도 실시간)
   - **자동 위↔아래 왕복 스크롤**: `settings/notesScroll.autoScroll` 이 `true` 이고 쪽지가 화면보다 많을 때, `speed` px/s 속도로 아래까지 천천히 내려갔다가 (약 1.3초 멈춤) 위로 올라갔다가 (약 1.3초 멈춤) 계속 반복합니다
     - 사용자가 드래그·휠·터치를 하면 **그동안 멈추고, 손을 뗀 뒤 약 2.8초** 쉬었다가 지금 위치에서 다시 이어서 움직입니다
     - 관리자 콘솔에서 `autoScroll`·`speed`(5~120 px/s)를 바꾸면 **새로고침 없이 즉시** 반영됩니다 (끄면 수동 스크롤만 동작)
@@ -135,12 +141,14 @@
 - **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
   - **관리자로 로그인된 화면**에서는 버튼·음량이 DB(`settings/player`)에 기록되어 전체에 반영
   - 로그인 안 된 화면에서는 **그 화면에서만** 조절됨 (DB 는 건드리지 않음 → 학생이 음악/배경을 가로챌 수 없음)
+  - **🔒 전자칠판 음악·볼륨 조작 잠금** (`settings/frontControls.locked === true`): 하단 플레이어 UI 전체(재생/이전/다음/음량)가 부드럽게 사라지고(`is-hidden` · `visibility:hidden` · `pointer-events:none` · `inert` · 버튼 비활성) 자바스크립트 가드도 함께 막힙니다. 음악은 관리자 설정(`settings/player`)대로 계속 자동 재생되며, 브라우저 자동재생 잠금을 푸는 **“👆 화면을 누르면 음악이 시작됩니다”** 배지는 그대로 동작합니다. 잠금을 풀면 하단 UI 가 바로 돌아옵니다
+- **🖼 작은 ‘다음 배경’ 버튼** (우상단 `home | admin` 링크 아래): `settings/frontControls.allowBackgroundNext === true` 일 때만 나타나는 작은 리퀴드 글래스 버튼 (`🖼 다음 배경 ›`). 누르면 `settings/background` 에 `{index: (현재+1) % 배경 수, updatedAt: ServerValue.TIMESTAMP}` **만** 기록해 다음 배경으로 넘어갑니다(마지막이면 0 으로 순환). 꺼져 있으면 버튼이 완전히 숨겨지고 클릭 가드로 아무것도 쓰지 않습니다. 다른 설정(음악·볼륨·시즌 등)은 절대 건드리지 않습니다
 - 오른쪽 위 아주 작은 `home | admin` 링크
 
 ### 관리자 콘솔 — `/admin/`
 - 이메일/비밀번호 로그인 → `roles/{uid} === 'admin'` 확인
   - 관리자가 아니면 **“관리자 권한이 없습니다”** + 내 UID + 로그아웃 버튼
-- 대시보드 9개 섹션 (데스크톱 2열 · 모바일 1열):
+- 대시보드 10개 섹션 (데스크톱 2열 · 모바일 1열):
   1. **🎵 음악 제어** — 현재 곡(제목·아티스트·`n / 52` 또는 `EMBED · 반복 ON/OFF`·재생 상태), **재생 모드 전환**(`🎵 플레이리스트(list.txt · 52곡)` / `▶ 단일 YouTube 임베드`), ⏮ 이전 / ▶⏸ 재생·일시정지 / ⏭ 다음 / ↺ 처음부터, 음량(0~100%)
      - **플레이리스트 모드**: 곡 선택 드롭다운(52곡) · 52곡 전체 반복(loop all)
      - **단일 임베드 모드**: YouTube 주소/ID 입력(기본 `https://www.youtube.com/watch?v=q-ZFpbrokMg`, watch · youtu.be · embed · shorts · 생 ID 모두 인식) + 표시 제목(비워 두면 YouTube 제목 자동 조회, 실패 시 `YouTube Embed (<id>)`) + **반복(loop)** 체크 + **임베드 적용 · 저장** 버튼. 이전/다음 버튼은 플레이리스트 모드에서만 활성화(임베드 모드에서는 비활성 + 안내), 재생/일시정지·음량·처음부터는 두 모드 모두 동작
@@ -149,6 +157,9 @@
   4. **😊 이모지 설정** — 프리셋 16종 토글 + 직접 추가 + 사용 중인 이모지에서 × 빼기 → `settings/allowedEmojis` 저장 (최소 1개)
   5. **🔃 쪽지 자동 스크롤** — ON/OFF 토글(`켜짐`/`꺼짐` → `settings/notesScroll.autoScroll`) + 속도 슬라이더 5~120 px/s (`28 px/s` 표시 · 느림↔빠름 · 토글은 즉시, 슬라이더는 입력 중 디바운스 후 `settings/notesScroll.speed` 저장, 토스트 피드백)
   6. **📱 학생 페이지 QR 코드** — 전자칠판 QR 표시 ON/OFF 토글(`표시 중`/`숨김` → `settings/qrCode.enabled`) + 연결 주소 `https://hc.jjy0205.site/` 안내
+  6-1. **🎛 전자칠판 조작 권한** — 같은 카드 안에 두 토글:
+     - **전자칠판 음악·볼륨 조작 잠금** (`허용 중`/`잠금됨` → `settings/frontControls.locked`) — 켜면 `/front` 하단 재생·볼륨 UI 가 완전히 사라짐
+     - **전자칠판에서 다음 배경 넘기기 허용** (`차단됨`/`허용 중` → `settings/frontControls.allowBackgroundNext`, 기본 `false`) — 켜면 `/front` 우상단에 작은 `🖼 다음 배경 ›` 버튼이 나타남 (둘 다 실시간 동기화 + 토스트 피드백, 서로 독립적으로 동작)
   7. **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
   8. **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
      - 각 메모: 이름 · 내용 · 시각 · IP · ipKey · 상태 배지(삭제됨/복구됨/편집됨/IP 차단됨)
@@ -175,7 +186,8 @@
                 "embedLoop": true },              // 끝나면 반복
     "background": { "index": 0, "updatedAt": 1766... },
     "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
-    "qrCode": { "enabled": true }                       // 전자칠판에 학생 페이지 QR 표시
+    "qrCode": { "enabled": true },                       // 전자칠판에 학생 페이지 QR 표시
+    "frontControls": { "locked": false, "allowBackgroundNext": false }  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 (admin 전용)
   },
   "notes/{시즌}/{noteId}": {
     "name": "민수", "nameKey": "민수", "text": "메리 크리스마스!",
@@ -197,15 +209,19 @@
 | 경로 | 읽기 | 쓰기 / 검증 |
 | --- | --- | --- |
 | `roles` | 관리자 · 본인(`$uid`)만 | **항상 불가** (`".write": false`) — Console 전용 |
-| `settings` | 누구나 | **관리자만** · `season` `^[a-z0-9_-]{1,24}$`, `allowedEmojis` 문자열 1~16자, `limits` 0~10000 정수, `player.trackIndex` 0~1000 정수 · `volume` 0~100 · `isPlaying` boolean · `command` 허용된 명령만 · `mode` `list`/`embed` · `embedVideoId` 11자 ID · `embedTitle` 0~120자 · `embedLoop` boolean, `background.index` 0~500 정수, `notesScroll.autoScroll` boolean, `notesScroll.speed` 숫자 5~120, `qrCode.enabled` boolean |
-| `notes/{시즌}/{noteId}` | 누구나 | **생성만 비로그인 허용** (`!data.exists()` + `deleted === false` + 최근 `createdAt` + 차단 IP 아님) · 수정/소프트 삭제/복구는 **관리자만** · **하드 삭제 불가** (`"write": "newData.exists() && ..."`) |
-| `emojis/{시즌}/{emojiId}` | 누구나 | 위와 동일 (생성만 비로그인, 차단 IP 불가, 하드 삭제 불가, `emoji` 1~16자) |
+| `settings` | 누구나 | **`.write` = `auth != null && roles/{uid} === 'admin'`** (관리자만 — `season`, `allowedEmojis`, `limits`, `player`, `notesScroll`, `qrCode`, `frontControls` 전부 포함). 비관리자는 어떤 형제 키도 쓸 수 없음. `frontControls` 는 `locked`·`allowBackgroundNext` boolean 만 + `$other: false` |
+| `settings/background` | 누구나 | **관리자**: `index` 0~999 정수 · `updatedAt === now` · `{index, updatedAt}` 만. **비관리자(guest·일반 로그인)**: `settings/frontControls.allowBackgroundNext === true` 일 때만, `newData.exists()` + `hasChildren(['index','updatedAt'])` + `$other:false` + `index` 는 **현재 값 +1 또는 0(처음으로 순환)** 만 (건너뛰기 +2 · 뒤로 -1 · 동일 값 불가) + `updatedAt === now` |
+| `notes/{시즌}/{noteId}` | 누구나 | **추가(append)만 비관리자 허용** — `newData.exists()` + `hasChildren(['name','nameKey','text','ip','ipKey','createdAt','deleted'])` + `!data.exists()` + 차단 IP 아님. 수정/소프트 삭제/복구는 **관리자만** · **하드 삭제 불가**. 필드별 검증 + `$other:false`: `name` 1~30자(공백만 불가) · `nameKey` 1~30자 소문자만 · `text` 1~500자 · `ip` IPv4/IPv6/`unknown`(≤45자) · `ipKey` `^[A-Za-z0-9_:-]{1,64}$` · `createdAt === now`(생성 시 **ServerValue.TIMESTAMP** 필수, 수정 시 불변) · `deleted === false`(생성 시) · `deletedAt/deletedBy/editedAt/editedBy/restoredAt/restoredBy` 는 **관리자만**(`*By` 는 `auth.uid`) · 시즌 키 `^[a-z0-9_-]{1,32}$` |
+| `emojis/{시즌}/{emojiId}` | 누구나 | 위와 동일한 **append-only** 구조 (생성만 비관리자, 차단 IP 불가, 하드 삭제 불가, `emoji` 1~16자, `createdAt === now`, `$other:false`) |
 | `ipBans` | 관리자(목록) · 누구나 `$ipKey` 단건만(내 차단 확인용) | **관리자만** · `banned` boolean · `updatedBy === auth.uid` · **하드 삭제 불가** (해제는 `banned:false`) |
-| `visitorLogs/{시즌}/{logId}` | **관리자만** | 생성만 비로그인(`deleted:false` + 최근 `createdAt`, 차단 IP 불가) · 관리자 수정 가능 · **하드 삭제 불가** |
+| `visitorLogs/{시즌}/{logId}` | **관리자만** | **추가만 비관리자 허용** (`newData.exists()` + `!data.exists()` + 전체 키 + 차단 IP 아님 + `deleted:false` + `createdAt === now`) · 수정은 관리자만 · **하드 삭제 불가** · `path` `^\/[A-Za-z0-9_\/-]*$`(≤32자) · `$other:false` |
+| `notes`, `notes/{시즌}`, `emojis`, `emojis/{시즌}`, `visitorLogs`, `visitorLogs/{시즌}` | — | **모두 `.write: false`** — 목록 전체를 지우거나 통째로 바꿀 수 없음 |
 
 - `notes/{시즌}` · `emojis/{시즌}` · `visitorLogs/{시즌}` 에 `.indexOn` (`createdAt`, `ipKey`, `nameKey`, `deleted`) 이 있어
   학생 페이지의 IP/이름 카운트 조회와 전자칠판의 최신 메모 쿼리가 빠르게 동작합니다.
 - `roles` 가 규칙상 쓰기 불가이므로 **관리자 권한은 Firebase Console 데이터 탭에서만** 바꿀 수 있습니다.
+- **시각 검증 — `createdAt` / `background.updatedAt` 은 `newData.val() === now`**: 클라이언트가 `Date.now()` 대신 `firebase.database.ServerValue.TIMESTAMP`(`HC.serverTimestamp()`)를 보내 서버가 채운 타임스탬프가 규칙의 `now` 와 정확히 일치합니다. 위조·오래된·미래 타임스탬프는 거부됩니다.
+- **추가 전용(append-only) 구조**: 비관리자는 새 노트/이모지/로그를 **추가만** 할 수 있고, 덮어쓰기·편집·소프트 삭제·복구·하드 삭제·목록 삭제는 모두 거부됩니다. `$other: { ".validate": false }` 로 예상 밖 필드 주입(예: `deleted:true`, `editedBy`, `isAdmin`)도 막습니다.
 - IP 는 브라우저가 공개 API 로 조회해 보내는 값이라 규칙이 실제 접속 IP 를 검증할 수는 없습니다(우회 가능).
   차단·제한·도배 방지는 1차로 규칙(길이·차단 여부·생성만·하드 삭제 금지)이 막고, 2차로 학생 화면이 안내와 함께 막는 구조입니다.
 
@@ -274,6 +290,11 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
 - 52곡 YouTube oEmbed 임베드 가능 여부 확인: **52 / 52 정상 (200 OK)** — 교체한 곡 없음
 - 단일 YouTube 임베드 모드도 모의 YouTube 플레이어·모의 oEmbed 로 검증: 관리자 모드 전환(기본 `q-ZFpbrokMg`), URL/ID 파싱, oEmbed 제목 자동 저장, 커스텀 제목, loop ON/OFF, 오류 재시도·워치독, 플레이리스트 ↔ 임베드 왕복 전환, 학생 페이지 제목 표시
 - 미리보기 스크린샷: `downloads/hc-preview-student.png`(모바일), `downloads/hc-preview-student-desktop.png`, `downloads/hc-preview-front.png`, `downloads/hc-preview-admin.png` (전체), `downloads/hc-preview-admin-viewport.png`, `downloads/hc-preview-admin-embed.png` (단일 임베드 모드 패널), `downloads/hc-preview-front-scroll.png` (스크롤되는 쪽지 + QR 카드), `downloads/hc-preview-admin-scroll.png` (쪽지 자동 스크롤 + QR 코드 제어)
+- 2026-12-19 추가 라운드 (`backup-before-emoji-dock-20261219` = `97ed5bf` 이후):
+  - **학생 페이지 이모지 1줄 도크**: 10개 이모지 390×844에서 4·3·3 세 페이지(모든 버튼 `top` 동일 = 한 줄) · 좌우 `‹` `›` 화살표로 `scrollLeft` 한 페이지씩 이동 · 맨 끝에서 비활성 · **터치 스와이프**(CDP 실터치 드래그) 앞/뒤 이동 · 트랙패드 가로 스크롤 · 3개 이모지면 화살표·점 숨김 · `allowedEmojis` 실시간 변경 시 재분할·스크롤 보정 · 페이지 2의 이모지 클릭도 RTDB(모의)에 저장 + 500ms 쿨다운 · 하단 여백(134px)으로 최근 메모 가림 없음 · 스크린샷 `downloads/hc-preview-student-emoji-dock.png`
+  - **전자칠판 넓은 쪽지 열 + 위·아래 페이드**: 1440×900 열 너비 310→**389px**(27vw) · 1280×720 346px · 1920×1080 410px · 중앙 곡명 텍스트와의 가로 간격 24px(1440)·18px(1280)·150px(1920) 로 **겹침 0** · 아티스트/플레이어 독/QR/상단 헤더와도 겹침 0 · 맨 위에선 위 페이드 OFF, 중간엔 위 36px+아래 44px 동시 페이드, 맨 아래에선 아래 페이드 OFF (자동 스크롤 반전 중에도 클래스 실시간 갱신) · 모바일 390×844 가로 넘침 0
+  - **전자칠판 조작 권한**: `frontControls.locked` 토글로 하단 플레이어 UI 완전 숨김(투명·`visibility:hidden`·`pointer-events:none`·`inert`·버튼 비활성 + 강제 클릭/볼륨 입력 가드) · 잠긴 상태에서도 관리자 곡 변경·볼륨은 반영되어 음악은 계속 재생 · `frontControls.allowBackgroundNext` 토글 시에만 우상단 작은 `🖼 다음 배경 ›` 버튼 표시 → 클릭 시 `settings/background` 에 `{index:+1(또는 0), updatedAt:ServerValue}` 만 기록 · 열/곡명/QR/독/헤더와 겹침 0 (데스크톱·모바일) · 꺼져 있으면 숨김 + 강제 클릭 가드 · 관리자 카드 스크린샷 `downloads/hc-preview-admin-controls.png`
+  - **규칙 대폭 강화 + 3역할 권한 매트릭스**: `guest` · `non-admin` · `admin` × 모든 기능을 시뮬레이션 (`notes`·`emojis`·`visitorLogs` append-only, `$other` 필드 주입 차단, 메타데이터 위조 차단, 하드 삭제/wipeless, `settings/background` 다음 배경 게이트(+1/0 만), `frontControls`·`roles`·`ipBans`·`settings` 형제 키) — `scratch/hc-test/check_rules.js` **546개 통과** · `scratch/hc-test/run_ui_tests.py` **396개 통과** (콘솔 오류 0)
 - 쪽지 스크롤·자동 왕복·QR 코드 검증 (모의 Firebase, 새로고침 없이 실시간 반영):
   - 규칙 (`scratch/hc-test/check_rules.js`, 146개 통과): `settings/notesScroll.autoScroll` boolean · `speed` 5~120 (4·121·문자열 거부) · `settings/qrCode.enabled` boolean · 비관리자/익명 쓰기 거부
   - UI (`scratch/hc-test/run_ui_tests.py`, 244개 통과): 쪽지 16개로 좌우 열 실제 넘침 확인 · 마우스 휠·드래그 수동 스크롤 · 자동 아래 이동 · 아래 끝에서 위로 반전 → 위 끝에서 다시 아래로(왕복) · 드래그 중 정지 + 손 뗀 뒤 유예 후 재개 · 속도 20↔120 px/s 실시간 차이 · `autoScroll:false` 즉시 정지(수동은 계속 동작) · 관리자 토글/슬라이더 저장 + 토스트 · QR 카드 표시/숨김 실시간 · QR 이미지 **cv2 로 실제 디코딩해 학생 페이지 주소 일치** · 쪽지 열/플레이어/곡명과 겹침 없음 (데스크톱 1440×900 + 모바일 390×844) · 콘솔 오류 0 · 가로 넘침 0

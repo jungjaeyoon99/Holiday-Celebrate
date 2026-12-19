@@ -9,7 +9,7 @@ body.student-page {
     radial-gradient(900px 520px at -10% 18%, rgba(31, 122, 77, 0.14), transparent 60%),
     radial-gradient(700px 400px at 50% 110%, rgba(243, 178, 58, 0.14), transparent 65%),
     #fff8ee;
-  padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(134px + env(safe-area-inset-bottom, 0px));
 }
 
 .config-error { margin: 12px 16px; }
@@ -107,8 +107,45 @@ body.student-page {
   box-shadow: 0 16px 44px rgba(20, 45, 30, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 .dock-title { font-size: 11px; font-weight: 800; letter-spacing: 0.08em; color: var(--ink-soft); text-align: center; margin-bottom: 6px; }
-.dock-buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.dock-viewport { display: flex; align-items: center; gap: 6px; }
+.dock-buttons {
+  flex: 1 1 auto; min-width: 0;
+  display: flex; flex-wrap: nowrap; align-items: center;
+  overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none; -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+  padding: 3px 1px 5px;
+  margin: -3px -1px -5px;
+}
+.dock-buttons::-webkit-scrollbar { display: none; }
+.dock-page {
+  flex: 0 0 100%; min-width: 100%;
+  display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start;
+  gap: 8px;
+  scroll-snap-align: start; scroll-snap-stop: always;
+}
+.dock-arrow {
+  flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; padding: 0 0 2px;
+  border: 1px solid rgba(31, 36, 48, 0.10); background: rgba(255, 255, 255, 0.92);
+  color: var(--green); font-size: 22px; font-weight: 800; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; box-shadow: 0 2px 8px rgba(20, 45, 30, 0.10);
+  transition: opacity 0.15s ease, transform 0.12s ease, background 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.dock-arrow:hover:not(:disabled) { background: #fff; transform: scale(1.06); }
+.dock-arrow:active:not(:disabled) { transform: scale(0.92); }
+.dock-arrow:disabled { opacity: 0.28; cursor: default; }
+.dock-dots { display: flex; justify-content: center; align-items: center; gap: 6px; height: 7px; margin-top: 5px; }
+.dock-dot { width: 6px; height: 6px; border-radius: 999px; background: rgba(31, 36, 48, 0.18); transition: width 0.18s ease, background 0.18s ease; }
+.dock-dot.active { width: 16px; background: var(--green-2); }
+/* 1줄에 모두 들어가 페이지가 하나뿐이면 화살표·점을 조용히 숨긴다 */
+.emoji-dock.is-single .dock-arrow { visibility: hidden; pointer-events: none; }
+.emoji-dock.is-single .dock-dots { display: none; }
 .emoji-btn {
+  flex: 0 0 auto;
   width: 52px; height: 52px; border-radius: 16px; border: 1px solid rgba(31, 36, 48, 0.08);
   background: rgba(255, 255, 255, 0.88); font-size: 27px; line-height: 1;
   cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
@@ -116,6 +153,7 @@ body.student-page {
   transition: transform 0.12s ease, box-shadow 0.15s ease, background 0.15s ease, opacity 0.15s ease;
   -webkit-tap-highlight-color: transparent;
   padding: 0;
+  user-select: none; -webkit-user-select: none;
 }
 .emoji-btn:hover { transform: translateY(-2px) scale(1.04); background: #fff; }
 .emoji-btn:active, .emoji-btn.fired { transform: scale(0.9); }
