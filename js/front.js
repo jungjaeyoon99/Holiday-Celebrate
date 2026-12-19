@@ -34,6 +34,7 @@
     btnNext: $('#btnNext'),
     volSlider: $('#volSlider'),
     volVal: $('#volVal'),
+    syncBtn: $('#syncBtn'),
     audio: $('#localAudio'),
     qrCard: $('#qrCard'),
     qrCodeBox: $('#qrCodeBox'),
@@ -90,9 +91,13 @@
     resumeTimer: null,
     wd: null,
     wdTimer: null,
-    /* DB 동기화 */
+    /* DB 동기화 — dbPlayer/prevDbPlayer 는 서버 settings/player 스냅샷 */
     dbPlayer: { trackIndex: 0, isPlaying: false, volume: 70, command: '', commandSeq: 0 },
     prevDbPlayer: null,
+    /* 로컬 개별 조절 (전자칠판은 Firebase settings/* 에 절대 쓰지 않는다) */
+    playerOverride: false,
+    bgOverride: false,
+    serverBgIndex: null,
     /* 메모 */
     notesMap: new Map(),
     noteEls: new Map(),
@@ -120,22 +125,59 @@
   /* ── 설정 반영 ────────────────────────────────────────────────────────── */
   function handleSettings(raw) {
     const s = HC.normalizeSettings(raw);
+    const seasonChanged = s.season !== state.season;
     state.settings = s;
-    if (s.season !== state.season) {
+    if (seasonChanged) {
       state.season = s.season;
       state.tracks = [];
       state.manifest = { season: s.season, default: '0.png', files: ['0.png'] };
       state.assetsSeason = null;
       state.bgIndex = -1;
+      /* 시즌이 바뀌면 로컬 개별 조절을 풀고 새 시즌 서버 설정에 맞춘다 */
+      state.bgOverride = false;
+      state.playerOverride = false;
+      state.serverBgIndex = null;
       loadSeasonAssets(s.season);
       bindSeasonListeners(s.season);
     }
-    applyBackground(s.background.index, false);
-    syncPlayer(s.player, false);
+    /* 배경: 서버 값이 바뀌었거나 로컬 조절이 없으면 서버 값을 따른다.
+       로컬 조절 중에는 다른 설정 변경에 덮어쓰지 않는다. */
+    const serverBgRaw = s.background ? Number(s.background.index) || 0 : 0;
+    if (state.serverBgIndex === null || serverBgRaw !== state.serverBgIndex) {
+      state.serverBgIndex = serverBgRaw;
+      state.bgOverride = false;
+    }
+    if (!state.bgOverride) applyBackground(serverBgRaw, false);
+    /* 플레이어: 서버 스냅샷이 실제로 바뀐 경우에만 차등 반영한다 (로컬 조절 보존). */
+    applyServerPlayer(s.player);
     applyNoteScrollSettings();
     applyQrVisibility();
     applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
     applyBackgroundNextButton();
+    updateSyncButton();
+  }
+
+  /* 서버 settings/player 스냅샷 중 의미 있는 필드가 바뀌었는지 */
+  function playerSnapshotChanged(prev, p) {
+    if (!prev) return true;
+    const fields = ['trackIndex', 'isPlaying', 'volume', 'command', 'commandSeq', 'mode', 'embedVideoId', 'embedTitle', 'embedLoop'];
+    for (let i = 0; i < fields.length; i++) {
+      if (prev[fields[i]] !== p[fields[i]]) return true;
+    }
+    return false;
+  }
+
+  function applyServerPlayer(p) {
+    const changed = !state.prevDbPlayer || playerSnapshotChanged(state.prevDbPlayer, p);
+    state.dbPlayer = Object.assign({}, p);
+    if (!changed) {
+      /* 서버 변화 없음 → 로컬 개별 조절(트랙·재생·음량)을 덮어쓰지 않는다 */
+      updateSyncButton();
+      return;
+    }
+    state.playerOverride = false;
+    syncPlayer(p, !state.prevDbPlayer);
+    updateSyncButton();
   }
 
   function loadSeasonAssets(season) {
@@ -145,10 +187,12 @@
       state.manifest = res[0];
       state.tracks = res[1];
       state.assetsSeason = season;
-      applyBackground(state.settings.background.index, true);
-      const p = state.prevDbPlayer || state.dbPlayer;
-      if (p && state.tracks.length) syncPlayer(p, true);
+      if (state.bgOverride && state.bgIndex >= 0) applyBackground(state.bgIndex, true);
+      else applyBackground(state.settings.background.index, true);
+      const p = state.dbPlayer;
+      if (p && state.tracks.length) syncPlayer(p, !state.playerOverride);
       else updatePlayerUI();
+      updateSyncButton();
     });
   }
 
@@ -159,6 +203,7 @@
     const idx = HC.mod(Math.max(0, Number(dbIndex) || 0), files.length);
     if (!force && idx === state.bgIndex) return;
     state.bgIndex = idx;
+    updateSyncButton();
     const url = HC.backgroundUrl(state.season, files[idx]);
     const token = ++state.bgToken;
     const img = new Image();
@@ -233,6 +278,7 @@
     }
     state.dbPlayer = Object.assign({}, p);
     state.prevDbPlayer = Object.assign({}, p);
+    updateSyncButton();
   }
 
   function clearPlaybackTimers() {
@@ -443,7 +489,7 @@
     else state.pendingYt = { track: track, play: state.shouldPlay };
   }
 
-  /* 곡이 끝나면 다음 곡으로 (전체 반복). 관리자로 로그인돼 있으면 DB에도 반영 */
+  /* 곡이 끝나면 다음 곡으로 (전체 반복) — 전자칠판은 DB에 쓰지 않고 로컬에서만 넘어간다 */
   function advanceTrack(reason) {
     if (state.isEmbed) return;
     if (!state.tracks.length) return;
@@ -452,9 +498,7 @@
     const cur = state.playingIndex < 0 ? 0 : state.playingIndex;
     const next = HC.mod(cur + 1, n);
     selectTrack(next, true);
-    if (state.isAdmin) {
-      writePlayerAsAdmin({ trackIndex: next, isPlaying: true, command: 'next' });
-    }
+    updateSyncButton();
   }
 
   /* ── 연속 재생 안전장치: 오류 스킵 · 워치독 · 일시정지 재개 ───────────── */
@@ -651,6 +695,7 @@
     els.btnPlay.textContent = playing ? '⏸' : '▶';
     els.btnPlay.setAttribute('aria-label', playing ? '일시정지' : '재생');
     document.body.classList.toggle('is-paused', !playing);
+    updateSyncButton();
   }
 
   function applyVolume(v) {
@@ -662,6 +707,7 @@
     if (Number(slider.value) !== val) slider.value = String(val);
     slider.style.setProperty('--vol', val + '%');
     els.volVal.textContent = String(val);
+    updateSyncButton();
   }
 
   function applyYtVolume() {
@@ -670,72 +716,109 @@
     }
   }
 
-  /* ── 관리자 인증 시 DB 에 기록 (리퀴드 글래스 플레이어 버튼) ─────────── */
-  function writePlayerAsAdmin(patch) {
-    if (state.frontControlsLocked) return;
-    const p = state.dbPlayer || HC.defaultSettings().player;
-    const sliderVal = Number(els.volSlider.value);
-    const next = {
-      trackIndex: patch.trackIndex !== undefined ? patch.trackIndex : (Number(p.trackIndex) || 0),
-      isPlaying: patch.isPlaying !== undefined ? !!patch.isPlaying : !!p.isPlaying,
-      volume: Math.round(HC.clamp(Number.isFinite(sliderVal) ? sliderVal : state.volume, 0, 100)),
-      command: patch.command !== undefined ? patch.command : (p.command || ''),
-      commandSeq: patch.commandSeq !== undefined ? patch.commandSeq : (Number(p.commandSeq) || 0) + 1,
-      updatedAt: Date.now(),
-      mode: p.mode === 'embed' ? 'embed' : 'list',
-      embedVideoId: p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID,
-      embedTitle: p.embedTitle || '',
-      embedLoop: p.embedLoop !== false,
-    };
-    state.db.ref('settings/player').update(next).catch(function (err) {
-      console.warn('[HC] player write failed', err);
-    });
+  /* ── 실시간 연동 (로컬 개별 조절 ↔ 서버 설정 비교) ───────────────────────
+     전자칠판(/front)은 관리자로 로그인돼 있어도 Firebase settings/* 에 절대 쓰지 않는다.
+     로컬 조절로 서버 상태와 달라진 부분이 있을 때만 오른쪽 ‘실시간 연동’ 버튼을 보여주고,
+     누르면 서버의 현재 track/play/volume/background 로 즉시 되돌린다. */
+  function isPlayerSyncedToServer() {
+    const p = state.dbPlayer;
+    if (!p) return true;
+    const mode = p.mode === 'embed' ? 'embed' : 'list';
+    if (state.isEmbed !== (mode === 'embed')) return false;
+    if (Math.round(state.volume) !== Math.round(Number(p.volume) || 0)) return false;
+    if (!!state.shouldPlay !== !!p.isPlaying) return false;
+    if (mode === 'embed') {
+      const sid = p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID;
+      return state.embedVideoId === sid;
+    }
+    const n = state.tracks.length;
+    if (n > 0) {
+      const sIdx = HC.mod(Number(p.trackIndex) || 0, n);
+      if (state.playingIndex !== sIdx) return false;
+    }
+    return true;
   }
 
-  const persistVolumeDebounced = HC.debounce(function (v) {
-    if (!state.isAdmin || state.frontControlsLocked) return;
-    state.db.ref('settings/player').update({ volume: Math.round(v), updatedAt: Date.now() }).catch(function () {});
-  }, 220);
+  function isBackgroundSyncedToServer() {
+    const files = (state.manifest && state.manifest.files) || [];
+    if (!files.length || state.bgIndex < 0) return true;
+    const sIdx = HC.mod(Number(state.settings.background && state.settings.background.index) || 0, files.length);
+    return state.bgIndex === sIdx;
+  }
+
+  function isFrontSyncedToServer() {
+    return isPlayerSyncedToServer() && isBackgroundSyncedToServer();
+  }
+
+  function updateSyncButton() {
+    if (!els.syncBtn) return;
+    const diverged = !isFrontSyncedToServer();
+    els.syncBtn.hidden = !diverged;
+    els.syncBtn.disabled = !diverged || state.frontControlsLocked;
+    els.syncBtn.setAttribute('aria-hidden', String(!diverged));
+  }
+
+  function syncLocalToServer() {
+    const p = state.dbPlayer || state.settings.player;
+    state.bgOverride = false;
+    state.playerOverride = false;
+    if (state.manifest && state.manifest.files && state.manifest.files.length) {
+      applyBackground(state.settings.background.index, false);
+    }
+    if (p) {
+      const mode = p.mode === 'embed' ? 'embed' : 'list';
+      applyVolume(p.volume);
+      if (mode === 'embed') {
+        const sid = p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID;
+        if (!state.isEmbed || state.embedVideoId !== sid) selectEmbed(p.embedVideoId, p.embedTitle, p.isPlaying);
+        else if (!!state.shouldPlay !== !!p.isPlaying) setPlaying(p.isPlaying);
+        else updatePlayerUI();
+      } else if (state.tracks.length) {
+        const sIdx = HC.mod(Number(p.trackIndex) || 0, state.tracks.length);
+        if (state.isEmbed || state.playingIndex !== sIdx) selectTrack(p.trackIndex, p.isPlaying);
+        else if (!!state.shouldPlay !== !!p.isPlaying) setPlaying(p.isPlaying);
+        else updatePlayerUI();
+      } else {
+        state.isEmbed = false;
+        state.shouldPlay = !!p.isPlaying;
+        updatePlayerUI();
+      }
+    }
+    updateSyncButton();
+    HC.toast('실시간 연동 · 서버 설정 상태에 맞췄어요.', 'ok');
+  }
+
+  /* ── 전자칠판 로컬 컨트롤 (DB 쓰기 없음) ──────────────────────────────── */
+  function markPlayerOverride() {
+    state.playerOverride = true;
+    updateSyncButton();
+  }
+
+  function showLocalHint() {
+    if (state.localHintShown) return;
+    state.localHintShown = true;
+    HC.toast('이 화면에서만 조절돼요 · 서버 설정은 바뀌지 않아요', 'info');
+  }
 
   function control(cmd) {
     if (state.frontControlsLocked) return; /* 관리자가 전자칠판 조작을 잠금 */
     const n = state.tracks.length;
     if (state.isEmbed) {
-      /* 임베드 모드: 재생/일시정지 · (관리자면) DB 반영. 이전/ 다음은 플레이리스트 전용 */
+      /* 임베드 모드: 재생/일시정지 로컬 조절. 이전/다음은 플레이리스트 전용 */
       if (cmd !== 'toggle') return;
-      if (state.isAdmin) {
-        const p = state.dbPlayer || HC.defaultSettings().player;
-        const np = !p.isPlaying;
-        writePlayerAsAdmin({ isPlaying: np, command: np ? 'play' : 'pause' });
-      } else {
-        setPlaying(!state.shouldPlay);
-        if (!state.localHintShown) {
-          state.localHintShown = true;
-          HC.toast('이 화면에서만 조절돼요 · 전체 반영은 admin에서', 'info');
-        }
-      }
+      setPlaying(!state.shouldPlay);
+      markPlayerOverride();
+      showLocalHint();
       return;
     }
     if (!n) return;
-    if (state.isAdmin) {
-      const p = state.dbPlayer || HC.defaultSettings().player;
-      const dbIdx = HC.mod(Number(p.trackIndex) || 0, n);
-      if (cmd === 'next') writePlayerAsAdmin({ trackIndex: HC.mod(dbIdx + 1, n), isPlaying: true, command: 'next' });
-      else if (cmd === 'prev') writePlayerAsAdmin({ trackIndex: HC.mod(dbIdx - 1, n), isPlaying: true, command: 'prev' });
-      else if (cmd === 'toggle') {
-        const np = !p.isPlaying;
-        writePlayerAsAdmin({ isPlaying: np, command: np ? 'play' : 'pause' });
-      }
-      return;
-    }
-    /* 관리자 로그인이 아니면 이 화면에서만 로컬 조작 (DB 는 건드리지 않음) */
-    if (cmd === 'next') selectTrack(HC.mod(state.playingIndex + 1, n), true);
-    else if (cmd === 'prev') selectTrack(HC.mod(state.playingIndex - 1, n), true);
+    const cur = state.playingIndex >= 0 ? state.playingIndex : HC.mod(Number(state.dbPlayer && state.dbPlayer.trackIndex) || 0, n);
+    if (cmd === 'next') selectTrack(HC.mod(cur + 1, n), true);
+    else if (cmd === 'prev') selectTrack(HC.mod(cur - 1, n), true);
     else if (cmd === 'toggle') setPlaying(!state.shouldPlay);
-    if (!state.localHintShown) {
-      state.localHintShown = true;
-      HC.toast('이 화면에서만 조절돼요 · 전체 반영은 admin에서', 'info');
-    }
+    else return;
+    markPlayerOverride();
+    showLocalHint();
   }
 
   /* ── YouTube IFrame Player API ────────────────────────────────────────── */
@@ -799,7 +882,6 @@
               } else {
                 state.shouldPlay = false;
                 updatePlayerUI();
-                if (state.isAdmin) writePlayerAsAdmin({ isPlaying: false, command: 'pause' });
               }
               return;
             }
@@ -966,6 +1048,31 @@
     }
   }
 
+  /* 전체화면 전환·리사이즈 후에도 쪽지 자동 스크롤이 끊기지 않도록 다시 맞춤 */
+  function resyncNotesAfterViewportChange() {
+    const st = state.noteScroll;
+    /* 오버플로/페이드 클래스 재계산 + autoScroll 이면 rAF 루프 재시작 */
+    refreshNoteOverflow();
+    noteCols().forEach(function (col, i) {
+      if (!col) return;
+      const max = colMax(col);
+      if (col.scrollTop > max) col.scrollTop = max;
+      /* 소수 픽셀 누적기를 새 maxScroll 범위로 안전하게 제한 */
+      if (st.frac[i] > max) st.frac[i] = max;
+      if (st.frac[i] < -max) st.frac[i] = -max;
+      updateNoteFades(col);
+    });
+    const ns = state.settings.notesScroll || { autoScroll: false };
+    if (ns.autoScroll) {
+      /* 전체화면 전환 중 브라우저가 rAF 를 멈추거나 예약이 끊겼을 수 있으므로 루프를 다시 시작 */
+      stopNoteScrollLoop();
+      st.lastTs = 0;
+      updateNoteScrollLoop();
+    } else {
+      updateNoteScrollLoop();
+    }
+  }
+
   function bindNoteScroll() {
     const st = state.noteScroll;
     noteCols().forEach(function (col) {
@@ -1035,7 +1142,16 @@
       });
     });
 
-    window.addEventListener('resize', function () { updateNoteScrollLoop(); }, { passive: true });
+    window.addEventListener('resize', resyncNotesAfterViewportChange, { passive: true });
+    document.addEventListener('fullscreenchange', resyncNotesAfterViewportChange);
+    document.addEventListener('webkitfullscreenchange', resyncNotesAfterViewportChange);
+    if (typeof ResizeObserver === 'function') {
+      try {
+        const ro = new ResizeObserver(function () { resyncNotesAfterViewportChange(); });
+        noteCols().forEach(function (col) { if (col) ro.observe(col); });
+        state.noteScroll.resizeObserver = ro;
+      } catch (_) {}
+    }
   }
 
   /* ── 학생 페이지 QR 코드 ─────────────────────────────────────────────── */
@@ -1089,9 +1205,10 @@
     if (els.btnPlay) els.btnPlay.disabled = on;
     if (els.btnNext) els.btnNext.disabled = on;
     if (els.volSlider) els.volSlider.disabled = on;
+    updateSyncButton();
   }
 
-  /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만) ───── */
+  /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만, 로컬 전용) ───── */
   function backgroundNextAllowed() {
     return !!(state.settings.frontControls && state.settings.frontControls.allowBackgroundNext === true);
   }
@@ -1104,17 +1221,16 @@
     try { els.bgNextBtn.inert = !allow; } catch (_) {}
   }
   function advanceFrontBackground() {
-    if (!backgroundNextAllowed()) return; /* 잠겨 있으면 절대 쓰지 않음 */
+    if (!backgroundNextAllowed()) return; /* 잠겨 있으면 절대 움직이지 않음 */
     const files = (state.manifest && state.manifest.files) || [];
     const count = files.length;
     if (count <= 0) return;
-    const cur = HC.mod(Number(state.settings.background && state.settings.background.index) || 0, count);
+    const cur = state.bgIndex >= 0 ? state.bgIndex : HC.mod(Number(state.settings.background && state.settings.background.index) || 0, count);
     const next = HC.mod(cur + 1, count);
-    /* 규칙이 허용하는 필드는 index · updatedAt 둘뿐 — 다른 설정은 절대 건드리지 않음 */
-    state.db.ref('settings/background').update({ index: next, updatedAt: HC.serverTimestamp() }).catch(function (err) {
-      console.warn('[HC] background advance failed', err);
-      HC.toast('배경을 넘기지 못했어요. 잠시 후 다시 시도해 주세요.', 'err');
-    });
+    /* 전자칠판 배경만 로컬로 넘긴다 — Firebase settings/background 에는 절대 쓰지 않음 */
+    state.bgOverride = true;
+    applyBackground(next, false);
+    updateSyncButton();
   }
 
   function updateBubble(id, note) {
@@ -1271,13 +1387,15 @@
       if (state.frontControlsLocked) return; /* 잠기면 볼륨 조절 불가 */
       const v = Number(els.volSlider.value);
       applyVolume(v);
-      persistVolumeDebounced(v);
+      state.playerOverride = true;
+      updateSyncButton();
     });
 
     els.btnPrev.addEventListener('click', function () { control('prev'); });
     els.btnPlay.addEventListener('click', function () { control('toggle'); });
     els.btnNext.addEventListener('click', function () { control('next'); });
     if (els.bgNextBtn) els.bgNextBtn.addEventListener('click', advanceFrontBackground);
+    if (els.syncBtn) els.syncBtn.addEventListener('click', syncLocalToServer);
 
     els.audio.addEventListener('ended', function () { if (state.usingLocal) advanceTrack('ended'); });
     els.audio.addEventListener('playing', function () { state.errorSkipCount = 0; hideUnlockBadge(); });
@@ -1285,15 +1403,6 @@
       if (!state.usingLocal || !state.currentTrack) return;
       if (state.currentTrack.youtubeId) fallbackToYouTube(state.currentTrack);
     });
-
-    /* 같은 브라우저에서 /admin 로그인 시 이 화면도 관리자 권한으로 DB 에 기록 */
-    if (HC.auth && typeof HC.auth.onAuthStateChanged === 'function') {
-      HC.auth.onAuthStateChanged(function (user) {
-        state.uid = user ? user.uid : null;
-        if (!user) { state.isAdmin = false; return; }
-        HC.isAdminRole(user.uid).then(function (ok) { state.isAdmin = ok; });
-      });
-    }
 
     loadYouTubeApi();
     state.wdTimer = setInterval(tickWatchdog, TIMING.tickMs);

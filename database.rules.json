@@ -63,10 +63,9 @@
         }
       },
       "background": {
-        ".write": "newData.exists() && newData.hasChildren(['index','updatedAt']) && ((auth != null && root.child('roles').child(auth.uid).val() === 'admin') || root.child('settings').child('frontControls').child('allowBackgroundNext').val() === true)",
         ".validate": "newData.hasChildren(['index','updatedAt']) && newData.child('index').isNumber() && newData.child('updatedAt').isNumber()",
         "index": {
-          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && newData.val() <= 999 && ((auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (root.child('settings').child('frontControls').child('allowBackgroundNext').val() === true && ((data.exists() && (newData.val() === data.val() + 1 || newData.val() === 0)) || (!data.exists() && (newData.val() === 1 || newData.val() === 0)))))"
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && newData.val() <= 999"
         },
         "updatedAt": {
           ".validate": "newData.isNumber() && newData.val() === now"

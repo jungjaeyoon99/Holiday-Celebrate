@@ -46,13 +46,17 @@ body.admin-page {
 .btn-row.center { justify-content: center; }
 
 /* ── 대시보드 셸 ─────────────────────────────────────────────────────────── */
-.admin-top {
+.admin-sticky {
   position: sticky; top: 0; z-index: 40;
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 12px 22px;
-  background: rgba(255, 248, 238, 0.82);
+  background: rgba(255, 248, 238, 0.84);
   backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
   border-bottom: 1px solid var(--line);
+}
+.admin-top {
+  position: relative;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 12px 22px 10px;
+  background: transparent;
 }
 .admin-brand { display: flex; align-items: center; gap: 8px; font-weight: 800; color: var(--green); font-size: 16px; }
 .ab-name { letter-spacing: -0.01em; }
@@ -63,10 +67,53 @@ body.admin-page {
 .admin-top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .who { font-size: 12px; color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* ── 탭 내비게이션 ───────────────────────────────────────────────────────── */
+.admin-tabs {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 18px 10px; max-width: 100%;
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none; -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+.admin-tabs::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.admin-tab {
+  flex: 0 0 auto; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1.5px solid transparent; background: transparent;
+  padding: 8px 14px; border-radius: 999px;
+  font-size: 13.5px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink-soft);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.admin-tab:hover { color: var(--ink); background: rgba(31, 36, 48, 0.05); }
+.admin-tab:focus-visible { outline: 2px solid rgba(226, 74, 56, 0.55); outline-offset: 2px; }
+.admin-tab.is-active {
+  background: #fff; color: var(--red); border-color: rgba(226, 74, 56, 0.22);
+  box-shadow: 0 4px 14px rgba(20, 45, 30, 0.1);
+}
+.tab-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 800; line-height: 1; color: #fff;
+  background: var(--red-2); font-variant-numeric: tabular-nums;
+}
+.tab-badge[hidden] { display: none; }
+
+.admin-main { max-width: 1240px; margin: 0 auto; }
 .admin-grid {
-  max-width: 1240px; margin: 0 auto; padding: 22px 18px 60px;
+  padding: 22px 18px 60px;
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
   align-items: start;
+}
+.tab-panel[hidden] { display: none !important; }
+.tab-panel.is-active { animation: tabFadeIn 0.22s ease both; }
+@keyframes tabFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-panel.is-active { animation: none; }
 }
 .admin-sec { padding: 18px 18px 20px; display: flex; flex-direction: column; gap: 13px; min-width: 0; }
 .admin-sec.wide { grid-column: 1 / -1; }
@@ -262,7 +309,9 @@ body.admin-page {
 /* ── 반응형 ──────────────────────────────────────────────────────────────── */
 @media (max-width: 860px) {
   .admin-grid { grid-template-columns: minmax(0, 1fr); padding: 16px 12px 50px; gap: 14px; }
-  .admin-top { padding: 10px 14px; }
+  .admin-top { padding: 10px 14px 8px; }
+  .admin-tabs { padding: 0 12px 9px; }
+  .admin-tab { padding: 7px 12px; font-size: 13px; }
   .admin-top-right .who { display: none; }
   .bans-grid { grid-template-columns: minmax(0, 1fr); }
   .admin-sec { padding: 16px 14px 18px; }

@@ -27,6 +27,12 @@
     whoEmail: $('#whoEmail'),
     signOutBtn: $('#signOutBtn'),
 
+    /* 탭 UI */
+    adminTabs: $('#adminTabs'),
+    adminTabsButtons: HC.$$('.admin-tab'),
+    tabPanels: HC.$$('.tab-panel'),
+    tabNotesBadge: $('#tabNotesBadge'),
+
     /* 음악 */
     musicStatePill: $('#musicStatePill'),
     musicIndex: $('#musicIndex'),
@@ -139,7 +145,50 @@
     logs: [],
     authToken: 0,
     booted: false,
+    activeTab: 'music',
   };
+
+  /* ── 탭 UI (location.hash 로 활성 탭 기억) ─────────────────────────────── */
+  const TAB_IDS = ['music', 'front', 'settings', 'notes', 'security'];
+
+  function tabFromHash() {
+    const raw = String((window.location && window.location.hash) || '').replace(/^#/, '').toLowerCase();
+    return TAB_IDS.indexOf(raw) >= 0 ? raw : null;
+  }
+
+  function activateTab(id, opts) {
+    opts = opts || {};
+    if (TAB_IDS.indexOf(id) < 0) id = 'music';
+    const changed = state.activeTab !== id;
+    state.activeTab = id;
+    els.adminTabsButtons.forEach(function (btn) {
+      const on = btn.getAttribute('data-tab') === id;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', String(on));
+      btn.tabIndex = on ? 0 : -1;
+      if (on && els.adminTabs && typeof els.adminTabs.scrollTo === 'function') {
+        const target = btn.offsetLeft - (els.adminTabs.clientWidth - btn.offsetWidth) / 2;
+        try { els.adminTabs.scrollTo({ left: Math.max(0, target), behavior: opts.smooth ? 'smooth' : 'auto' }); } catch (_) {}
+      }
+    });
+    els.tabPanels.forEach(function (panel) {
+      const on = panel.getAttribute('data-panel') === id;
+      panel.hidden = !on;
+      panel.classList.toggle('is-active', on);
+    });
+    const want = '#' + id;
+    if (window.location && window.location.hash !== want) {
+      try { window.history.replaceState(null, '', want); } catch (_) { window.location.hash = id; }
+    }
+    if (changed && opts.focus) {
+      const active = els.adminTabsButtons.find(function (b) { return b.getAttribute('data-tab') === id; });
+      if (active) active.focus();
+    }
+  }
+
+  function syncTabFromHash() {
+    activateTab(tabFromHash() || 'music');
+  }
 
   /* ── 공통 helpers ─────────────────────────────────────────────────────── */
   function friendlyErr(err) {
@@ -585,17 +634,23 @@
     els.qrState.textContent = on ? '전자칠판에 표시 중' : '숨김';
   }
 
-  /* ── 렌더: 전자칠판 음악·볼륨 조작 잠금 / 다음 배경 넘기기 허용 ─────────────── */
+  /* ── 렌더: 전자칠판 음악·볼륨 조작 허용 / 다음 배경 넘기기 허용 ───────────────
+     두 토글 모두 ON(오른쪽·초록) = 허용 중, OFF(왼쪽·회색) = 차단됨.
+     · 음악·볼륨: ON = 허용 중 → settings/frontControls/locked = false
+     ·           OFF = 차단됨 → settings/frontControls/locked = true
+     · 다음 배경: ON = 허용 중 → settings/frontControls/allowBackgroundNext = true
+     ·           OFF = 차단됨 → settings/frontControls/allowBackgroundNext = false */
   function renderFrontLockSection() {
     const locked = !!state.settings.frontControls.locked;
-    els.frontLockToggle.classList.toggle('on', locked);
-    els.frontLockToggle.setAttribute('aria-pressed', String(locked));
-    els.frontLockText.textContent = locked ? '잠금됨' : '허용 중';
-    els.frontLockState.textContent = locked ? '잠금됨 · 전자칠판 조작 불가' : '허용 중 · 전자칠판에서 조작 가능';
+    const allowMusic = !locked;
+    els.frontLockToggle.classList.toggle('on', allowMusic);
+    els.frontLockToggle.setAttribute('aria-pressed', String(allowMusic));
+    els.frontLockText.textContent = allowMusic ? '허용 중' : '차단됨';
     const bgNext = !!state.settings.frontControls.allowBackgroundNext;
     els.bgNextAllowToggle.classList.toggle('on', bgNext);
     els.bgNextAllowToggle.setAttribute('aria-pressed', String(bgNext));
     els.bgNextAllowText.textContent = bgNext ? '허용 중' : '차단됨';
+    els.frontLockState.textContent = '음악 ' + (allowMusic ? '허용' : '차단') + ' · 배경 ' + (bgNext ? '허용' : '차단');
   }
 
   /* ── 학생 메모 관리 ───────────────────────────────────────────────────── */
@@ -609,6 +664,7 @@
     state.editingId = null;
     if (state.notesListener) { try { state.notesListener.off(); } catch (_) {} state.notesListener = null; }
     state.notes = {};
+    if (els.tabNotesBadge) els.tabNotesBadge.hidden = true;
     els.notesList.innerHTML = '<div class="notes-empty">메모를 불러오는 중…</div>';
     refreshSeasonSelects();
     const ref = state.db.ref('notes/' + season);
@@ -649,6 +705,7 @@
     const season = state.notesSeason;
     if (!season) {
       els.notesSummary.textContent = '—';
+      if (els.tabNotesBadge) els.tabNotesBadge.hidden = true;
       els.notesList.innerHTML = '<div class="notes-empty">시즌을 선택해 주세요.</div>';
       return;
     }
@@ -660,6 +717,11 @@
     const shown = entries.filter(function (e) {
       return noteMatchesFilter(e.note) && noteMatchesSearch(e.id, e.note);
     });
+
+    if (els.tabNotesBadge) {
+      els.tabNotesBadge.textContent = String(activeCount);
+      els.tabNotesBadge.hidden = false;
+    }
 
     els.notesSummary.textContent = season + ' · 전체 ' + total + ' · 활성 ' + activeCount + ' · 삭제됨 ' + deletedCount +
       (state.search.trim() ? ' · 표시 ' + shown.length : '');
@@ -1001,6 +1063,28 @@
     });
     els.emojiSave.addEventListener('click', saveEmojis);
 
+    /* 탭 UI */
+    els.adminTabsButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        activateTab(btn.getAttribute('data-tab'), { smooth: true });
+      });
+    });
+    if (els.adminTabs) {
+      els.adminTabs.addEventListener('keydown', function (ev) {
+        let idx = TAB_IDS.indexOf(state.activeTab);
+        if (ev.key === 'ArrowRight') idx = (idx + 1) % TAB_IDS.length;
+        else if (ev.key === 'ArrowLeft') idx = (idx - 1 + TAB_IDS.length) % TAB_IDS.length;
+        else if (ev.key === 'Home') idx = 0;
+        else if (ev.key === 'End') idx = TAB_IDS.length - 1;
+        else return;
+        ev.preventDefault();
+        activateTab(TAB_IDS[idx], { smooth: true, focus: true });
+      });
+    }
+    window.addEventListener('hashchange', function () {
+      activateTab(tabFromHash() || 'music');
+    });
+
     /* 제한 */
     els.limitsSave.addEventListener('click', saveLimits);
 
@@ -1051,18 +1135,18 @@
       });
     });
 
-    /* 전자칠판 음악·볼륨 조작 잠금 */
+    /* 전자칠판 음악·볼륨 조작 허용 (ON=허용 중 → locked=false, OFF=차단됨 → locked=true) */
     els.frontLockToggle.addEventListener('click', function () {
-      const prev = !!state.settings.frontControls.locked;
-      const next = !prev;
-      state.settings.frontControls.locked = next;
+      const prevLocked = !!state.settings.frontControls.locked;
+      const nextLocked = !prevLocked;
+      state.settings.frontControls.locked = nextLocked;
       renderFrontLockSection();
-      state.db.ref('settings/frontControls').update({ locked: next }).then(function () {
-        HC.toast(next ? '전자칠판 음악·볼륨 조작을 잠갔어요. 하단 UI가 사라집니다.' : '전자칠판 음악·볼륨 조작 잠금을 풀었어요. 하단 UI가 다시 나타납니다.', 'ok');
+      state.db.ref('settings/frontControls').update({ locked: nextLocked }).then(function () {
+        HC.toast(nextLocked ? '전자칠판 음악·볼륨 조작을 차단했어요. 하단 UI가 사라집니다.' : '전자칠판 음악·볼륨 조작을 허용했어요. 하단 UI가 다시 나타납니다.', 'ok');
       }).catch(function (err) {
-        state.settings.frontControls.locked = prev;
+        state.settings.frontControls.locked = prevLocked;
         renderFrontLockSection();
-        HC.toast('전자칠판 조작 잠금 설정 저장 실패: ' + friendlyErr(err), 'err');
+        HC.toast('전자칠판 조작 권한 저장 실패: ' + friendlyErr(err), 'err');
       });
     });
 
@@ -1185,6 +1269,7 @@
         state.email = user.email || '';
         els.whoEmail.textContent = user.email || user.uid;
         els.whoEmail.title = user.uid;
+        syncTabFromHash();
         showView('admin');
         startAdmin();
       });
@@ -1208,6 +1293,7 @@
     });
 
     wireEvents();
+    syncTabFromHash();
     bindAuth();
   }
 
