@@ -27,8 +27,9 @@
 ## 0. 백업 (변경 전 스냅숏)
 
 - **git 태그 `backup-initial-20261219`** → 변경 전 `main` 커밋 `63335be` (`Create 0`).
+- **git 태그 `backup-before-note-scroll-20261219`** → 쪽지 스크롤·QR 기능 추가 직전 `main` 커밋 `e5ea75a`.
 - 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
-- 되돌리기: `git checkout backup-initial-20261219` 또는 `git reset --hard backup-initial-20261219`
+- 되돌리기: `git checkout <태그>` 또는 `git reset --hard <태그>`
 
 ---
 
@@ -48,7 +49,9 @@
 │   ├── common.js              공통 (Firebase 초기화, escaping, 시즌/곡/배경 로더, IP·ipKey,
 │   │                          soft-delete payload, 토스트, Web Audio 팝 사운드)
 │   ├── student.js             학생 페이지 로직
-│   ├── front.js               전자칠판 로직 (YouTube IFrame API + 로컬 오디오, Web Audio)
+│   ├── front.js               전자칠판 로직 (YouTube IFrame API + 로컬 오디오, Web Audio,
+│   │                          쪽지 스크롤·자동 왕복 스크롤, QR 카드)
+│   ├── qrcode-generator.js    학생 페이지 QR 코드 생성기 (MIT · Kazuhiko Arase, 오프라인 번들)
 │   └── admin.js               관리자 콘솔 로직
 ├── firebase-config.js         Firebase 웹 앱 구성 (window.FIREBASE_CONFIG) + IP 조회 주소
 ├── firebase-config.example.js 설정 예시 (키 없이)
@@ -118,9 +121,16 @@
   - 곡이 끝나면 다음 곡으로 자동 넘어감. **같은 브라우저에서 `/admin` 에 로그인해 관리자 권한이 있으면** 자동 넘김도 DB(`settings/player`)에 기록되어 학생 페이지·관리자 화면과 계속 같은 곡을 가리킴
   - `list.txt` 의 `local_file` 칸에 파일명을 적으면 그 곡은 `{시즌}/music/{파일}` 로컬 `<audio>` 로 먼저 재생되고, 파일이 없거나 오류가 나면 같은 곡을 YouTube 로 자동 폴백 (지금은 전부 비어 있어 YouTube 로 재생)
   - **단일 YouTube 임베드 모드** (`settings/player.mode === "embed"`): `embedVideoId` 영상 하나를 YouTube IFrame API 로 계속 재생합니다. `isPlaying`·`volume`·`embedLoop`(끝나면 같은 영상을 다시 `loadVideoById` 로 반복, 끄면 정지)·`restart` 를 그대로 따르고, 멈춤/오류 시 같은 영상을 최대 3회 다시 불러오기를 시도합니다. 재생 중에도 `0.png` 배경은 전체 화면 그대로 유지되고 메모·이모지도 그대로 떠요. 관리자가 `list` 로 되돌리면 52곡 플레이리스트로 바로 이어서 재생됩니다
-- **학생 메모**: `notes/{시즌}` 에서 `deleted !== true` 인 최근 메모를 좌우 열에 말풍선으로 표시 (열당 최대 4개, 오래된 것부터 정리)
-  - 새 메모가 오면 **팝인 애니메이션 + Web Audio 로 합성한 “뽀글” 팝 사운드** (오디오 잠금 상태면 조용히 넘어감)
+- **학생 메모**: `notes/{시즌}` 에서 `deleted !== true` 인 메모를 최근 것부터 최대 **60개**까지 좌우 열에 말풍선으로 표시 (`limitToLast(120)` 조회 후 활성만)
+  - 열은 화면 안에서 **세로로 스크롤(슬라이드)** 됩니다: 마우스 **드래그**, **휠·트랙패드**, 터치스크린 **손가락 스크롤** 모두 가능 (스크롤바 숨김 · 아래쪽 페이드 마스크)
+  - **자동 위↔아래 왕복 스크롤**: `settings/notesScroll.autoScroll` 이 `true` 이고 쪽지가 화면보다 많을 때, `speed` px/s 속도로 아래까지 천천히 내려갔다가 (약 1.3초 멈춤) 위로 올라갔다가 (약 1.3초 멈춤) 계속 반복합니다
+    - 사용자가 드래그·휠·터치를 하면 **그동안 멈추고, 손을 뗀 뒤 약 2.8초** 쉬었다가 지금 위치에서 다시 이어서 움직입니다
+    - 관리자 콘솔에서 `autoScroll`·`speed`(5~120 px/s)를 바꾸면 **새로고침 없이 즉시** 반영됩니다 (끄면 수동 스크롤만 동작)
+  - 새 메모가 오면 **팝인 애니메이션 + Web Audio 로 합성한 “삽글” 팝 사운드** (오디오 잠금 상태면 조용히 넘어감)
   - 관리자가 편집하면 말풍선 내용이 바로 갱신, 삭제하면 사라짐
+- **학생 페이지 QR 코드 카드** (오른쪽 아래, 리퀴드 글래스): `settings/qrCode.enabled` 가 `true` 일 때만 표시되고 `false` 가 되면 부드럽게 사라집니다
+  - 내용은 학생 페이지 주소(`new URL('../', location.href)` → 배포 시 `https://hc.jjy0205.site/`)이고, **`js/qrcode-generator.js`(MIT, 로컬 번들)** 로 SVG 를 직접 생성해 외부 CDN·이미지에 의존하지 않습니다
+  - 캡션 `쪽지·이모지 보내기` + 작은 주소 표시, 쪽지 열·중앙 곡명·하단 플레이어와 겹치지 않는 자리에 배치 (모바일은 더 작게)
 - **떠오르는 이모지**: `emojis/{시즌}` 에 새로 추가된 이모지가 화면 아래에서 위로 살랑이며 떠오르며 사라짐 (최대 48개 동시)
 - **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
   - **관리자로 로그인된 화면**에서는 버튼·음량이 DB(`settings/player`)에 기록되어 전체에 반영
@@ -130,18 +140,20 @@
 ### 관리자 콘솔 — `/admin/`
 - 이메일/비밀번호 로그인 → `roles/{uid} === 'admin'` 확인
   - 관리자가 아니면 **“관리자 권한이 없습니다”** + 내 UID + 로그아웃 버튼
-- 대시보드 7개 섹션 (데스크톱 2열 · 모바일 1열):
+- 대시보드 9개 섹션 (데스크톱 2열 · 모바일 1열):
   1. **🎵 음악 제어** — 현재 곡(제목·아티스트·`n / 52` 또는 `EMBED · 반복 ON/OFF`·재생 상태), **재생 모드 전환**(`🎵 플레이리스트(list.txt · 52곡)` / `▶ 단일 YouTube 임베드`), ⏮ 이전 / ▶⏸ 재생·일시정지 / ⏭ 다음 / ↺ 처음부터, 음량(0~100%)
      - **플레이리스트 모드**: 곡 선택 드롭다운(52곡) · 52곡 전체 반복(loop all)
      - **단일 임베드 모드**: YouTube 주소/ID 입력(기본 `https://www.youtube.com/watch?v=q-ZFpbrokMg`, watch · youtu.be · embed · shorts · 생 ID 모두 인식) + 표시 제목(비워 두면 YouTube 제목 자동 조회, 실패 시 `YouTube Embed (<id>)`) + **반복(loop)** 체크 + **임베드 적용 · 저장** 버튼. 이전/다음 버튼은 플레이리스트 모드에서만 활성화(임베드 모드에서는 비활성 + 안내), 재생/일시정지·음량·처음부터는 두 모드 모두 동작
   2. **🖼️ 배경 제어** — 현재 배경 미리보기, ← 이전 / 다음 →, `3 / 14 · 2.jpg` 표시
   3. **📅 시즌 설정** — `seasons.json` 목록에서 선택하거나 직접 입력 → `settings/season` 저장. 시즌을 바꾸면 배경 세트·곡 목록·메모/이모지 필터가 함께 바뀜
   4. **😊 이모지 설정** — 프리셋 16종 토글 + 직접 추가 + 사용 중인 이모지에서 × 빼기 → `settings/allowedEmojis` 저장 (최소 1개)
-  5. **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
-  6. **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
+  5. **🔃 쪽지 자동 스크롤** — ON/OFF 토글(`켜짐`/`꺼짐` → `settings/notesScroll.autoScroll`) + 속도 슬라이더 5~120 px/s (`28 px/s` 표시 · 느림↔빠름 · 토글은 즉시, 슬라이더는 입력 중 디바운스 후 `settings/notesScroll.speed` 저장, 토스트 피드백)
+  6. **📱 학생 페이지 QR 코드** — 전자칠판 QR 표시 ON/OFF 토글(`표시 중`/`숨김` → `settings/qrCode.enabled`) + 연결 주소 `https://hc.jjy0205.site/` 안내
+  7. **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
+  8. **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
      - 각 메모: 이름 · 내용 · 시각 · IP · ipKey · 상태 배지(삭제됨/복구됨/편집됨/IP 차단됨)
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
-  7. **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
+  9. **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
 
 ---
@@ -161,7 +173,9 @@
                 "embedVideoId": "q-ZFpbrokMg",     // 11자 YouTube 영상 ID
                 "embedTitle": "...",              // 0~120자 (빈 문자열 가능)
                 "embedLoop": true },              // 끝나면 반복
-    "background": { "index": 0, "updatedAt": 1766... }
+    "background": { "index": 0, "updatedAt": 1766... },
+    "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
+    "qrCode": { "enabled": true }                       // 전자칠판에 학생 페이지 QR 표시
   },
   "notes/{시즌}/{noteId}": {
     "name": "민수", "nameKey": "민수", "text": "메리 크리스마스!",
@@ -183,7 +197,7 @@
 | 경로 | 읽기 | 쓰기 / 검증 |
 | --- | --- | --- |
 | `roles` | 관리자 · 본인(`$uid`)만 | **항상 불가** (`".write": false`) — Console 전용 |
-| `settings` | 누구나 | **관리자만** · `season` `^[a-z0-9_-]{1,24}$`, `allowedEmojis` 문자열 1~16자, `limits` 0~10000 정수, `player.trackIndex` 0~1000 정수 · `volume` 0~100 · `isPlaying` boolean · `command` 허용된 명령만 · `mode` `list`/`embed` · `embedVideoId` 11자 ID · `embedTitle` 0~120자 · `embedLoop` boolean, `background.index` 0~500 정수 |
+| `settings` | 누구나 | **관리자만** · `season` `^[a-z0-9_-]{1,24}$`, `allowedEmojis` 문자열 1~16자, `limits` 0~10000 정수, `player.trackIndex` 0~1000 정수 · `volume` 0~100 · `isPlaying` boolean · `command` 허용된 명령만 · `mode` `list`/`embed` · `embedVideoId` 11자 ID · `embedTitle` 0~120자 · `embedLoop` boolean, `background.index` 0~500 정수, `notesScroll.autoScroll` boolean, `notesScroll.speed` 숫자 5~120, `qrCode.enabled` boolean |
 | `notes/{시즌}/{noteId}` | 누구나 | **생성만 비로그인 허용** (`!data.exists()` + `deleted === false` + 최근 `createdAt` + 차단 IP 아님) · 수정/소프트 삭제/복구는 **관리자만** · **하드 삭제 불가** (`"write": "newData.exists() && ..."`) |
 | `emojis/{시즌}/{emojiId}` | 누구나 | 위와 동일 (생성만 비로그인, 차단 IP 불가, 하드 삭제 불가, `emoji` 1~16자) |
 | `ipBans` | 관리자(목록) · 누구나 `$ipKey` 단건만(내 차단 확인용) | **관리자만** · `banned` boolean · `updatedBy === auth.uid` · **하드 삭제 불가** (해제는 `banned:false`) |
@@ -252,14 +266,18 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
 
 ## 7. 백업·검증 이력
 
-- 변경 전 백업: git 태그 **`backup-initial-20261219`** (커밋 `63335be`).
+- 변경 전 백업: git 태그 **`backup-initial-20261219`** (커밋 `63335be`), **`backup-before-note-scroll-20261219`** (커밋 `e5ea75a` — 쪽지 스크롤·QR 추가 직전).
 - `node --check` 로 모든 JS 문법 검사 통과, `python3 -m json.tool` 로 `database.rules.json` · `manifest.json` · `seasons.json` 검증 통과.
 - Playwright(Chromium headless) + **모의(mock) Firebase·YouTube** 로 `/`(390×844 · 1440×900), `/front`(1440×900), `/admin`(1440×900) 을 검증했습니다.
   (실제 `holiday-celebrate` Realtime Database 에는 테스트 데이터를 쓰지 않았습니다.)
 - 전자칠판 연속 재생 안전장치도 모의 YouTube 플레이어로 검증: `ENDED` 자동 넘김, `onError 150/101` 0.5초 스킵, 워치독 1회 재시도→스킵, `PAUSED` 자동 재개(최대 3회), 전곡 실패 시 루프 중단, 관리자 일시정지는 방해하지 않음
 - 52곡 YouTube oEmbed 임베드 가능 여부 확인: **52 / 52 정상 (200 OK)** — 교체한 곡 없음
 - 단일 YouTube 임베드 모드도 모의 YouTube 플레이어·모의 oEmbed 로 검증: 관리자 모드 전환(기본 `q-ZFpbrokMg`), URL/ID 파싱, oEmbed 제목 자동 저장, 커스텀 제목, loop ON/OFF, 오류 재시도·워치독, 플레이리스트 ↔ 임베드 왕복 전환, 학생 페이지 제목 표시
-- 미리보기 스크린샷: `downloads/hc-preview-student.png`(모바일), `downloads/hc-preview-student-desktop.png`, `downloads/hc-preview-front.png`, `downloads/hc-preview-admin.png` (전체), `downloads/hc-preview-admin-viewport.png`, `downloads/hc-preview-admin-embed.png` (단일 임베드 모드 패널)
+- 미리보기 스크린샷: `downloads/hc-preview-student.png`(모바일), `downloads/hc-preview-student-desktop.png`, `downloads/hc-preview-front.png`, `downloads/hc-preview-admin.png` (전체), `downloads/hc-preview-admin-viewport.png`, `downloads/hc-preview-admin-embed.png` (단일 임베드 모드 패널), `downloads/hc-preview-front-scroll.png` (스크롤되는 쪽지 + QR 카드), `downloads/hc-preview-admin-scroll.png` (쪽지 자동 스크롤 + QR 코드 제어)
+- 쪽지 스크롤·자동 왕복·QR 코드 검증 (모의 Firebase, 새로고침 없이 실시간 반영):
+  - 규칙 (`scratch/hc-test/check_rules.js`, 146개 통과): `settings/notesScroll.autoScroll` boolean · `speed` 5~120 (4·121·문자열 거부) · `settings/qrCode.enabled` boolean · 비관리자/익명 쓰기 거부
+  - UI (`scratch/hc-test/run_ui_tests.py`, 244개 통과): 쪽지 16개로 좌우 열 실제 넘침 확인 · 마우스 휠·드래그 수동 스크롤 · 자동 아래 이동 · 아래 끝에서 위로 반전 → 위 끝에서 다시 아래로(왕복) · 드래그 중 정지 + 손 뗀 뒤 유예 후 재개 · 속도 20↔120 px/s 실시간 차이 · `autoScroll:false` 즉시 정지(수동은 계속 동작) · 관리자 토글/슬라이더 저장 + 토스트 · QR 카드 표시/숨김 실시간 · QR 이미지 **cv2 로 실제 디코딩해 학생 페이지 주소 일치** · 쪽지 열/플레이어/곡명과 겹침 없음 (데스크톱 1440×900 + 모바일 390×844) · 콘솔 오류 0 · 가로 넘침 0
+  - 기본값 검증: `settings/notesScroll`·`settings/qrCode` 가 없는 DB 에서도 자동 스크롤 켜짐 · 28 px/s · QR 표시됨
 
 ---
 

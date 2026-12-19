@@ -69,6 +69,19 @@
         "updatedAt": {
           ".validate": "newData.isNumber() && newData.val() > 0"
         }
+      },
+      "notesScroll": {
+        "autoScroll": {
+          ".validate": "newData.isBoolean()"
+        },
+        "speed": {
+          ".validate": "newData.isNumber() && newData.val() >= 5 && newData.val() <= 120"
+        }
+      },
+      "qrCode": {
+        "enabled": {
+          ".validate": "newData.isBoolean()"
+        }
       }
     },
     "notes": {

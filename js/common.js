@@ -18,6 +18,9 @@
   HC.SEASON_RE = /^[a-z0-9_-]{1,24}$/;
   HC.DEFAULT_EMBED_VIDEO_ID = 'q-ZFpbrokMg';
   HC.MAX_EMBED_TITLE_LEN = 120;
+  HC.NOTE_SCROLL_SPEED_MIN = 5;
+  HC.NOTE_SCROLL_SPEED_MAX = 120;
+  HC.NOTE_SCROLL_SPEED_DEFAULT = 28;
 
   /* ── DOM ──────────────────────────────────────────────────────────────── */
   HC.$ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -125,6 +128,8 @@
         mode: 'list', embedVideoId: HC.DEFAULT_EMBED_VIDEO_ID, embedTitle: '', embedLoop: true,
       },
       background: { index: 0 },
+      notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
+      qrCode: { enabled: true },
     };
   };
 
@@ -155,6 +160,12 @@
     const limits = r.limits && typeof r.limits === 'object' ? r.limits : {};
     const player = r.player && typeof r.player === 'object' ? r.player : {};
     const bg = r.background && typeof r.background === 'object' ? r.background : {};
+    const ns = r.notesScroll && typeof r.notesScroll === 'object' ? r.notesScroll : {};
+    const qr = r.qrCode && typeof r.qrCode === 'object' ? r.qrCode : {};
+    const nsSpeedRaw = (ns.speed === null || ns.speed === undefined || ns.speed === '') ? NaN : Number(ns.speed);
+    const nsSpeed = Number.isFinite(nsSpeedRaw)
+      ? Math.round(HC.clamp(nsSpeedRaw, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX))
+      : HC.NOTE_SCROLL_SPEED_DEFAULT;
     const volRaw = Number(player.volume);
     const embedId = HC.parseYouTubeVideoId(player.embedVideoId) || d.player.embedVideoId;
     const embedTitle = typeof player.embedTitle === 'string' ? player.embedTitle.trim().slice(0, HC.MAX_EMBED_TITLE_LEN) : '';
@@ -178,6 +189,13 @@
       },
       background: {
         index: intOr(bg.index, 0),
+      },
+      notesScroll: {
+        autoScroll: ns.autoScroll !== false,
+        speed: nsSpeed,
+      },
+      qrCode: {
+        enabled: qr.enabled !== false,
       },
     };
   };

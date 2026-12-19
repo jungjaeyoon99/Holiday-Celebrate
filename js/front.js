@@ -33,6 +33,9 @@
     volSlider: $('#volSlider'),
     volVal: $('#volVal'),
     audio: $('#localAudio'),
+    qrCard: $('#qrCard'),
+    qrCodeBox: $('#qrCodeBox'),
+    qrUrl: $('#qrUrl'),
   };
 
   /* 타이밍 상수 (테스트에서 window.HC_FRONT_TIMINGS 로 줄여서 검증) */
@@ -42,7 +45,13 @@
     retryGraceMs: 8000, /* playVideo() 재시도 후 이만큼 더 멈추면 다음 곡으로 */
     errorDelayMs: 500,  /* onError 후 다음 곡으로 넘어가기 전 짧은 여유 */
     resumeBaseMs: 600,  /* PAUSED 자동 재개 간격 기준 */
+    scrollPauseMs: 1300,     /* 자동 스크롤이 위/아래 끝에 닿은 뒤 쉬는 시간 */
+    scrollUserPauseMs: 2800, /* 사용자가 직접 드래그·휠·터치한 뒤 자동 스크롤이 쉬는 시간 */
   }, window.HC_FRONT_TIMINGS || {});
+
+  const NOTES_QUERY_LIMIT = 120;  /* DB 에서 읽어오는 최근 메모 수 */
+  const MAX_ACTIVE_NOTES = 60;    /* 전자칠판에 동시에 표시하는 활성 메모 상한 (스크롤 가능) */
+  const NOTE_SCROLL_EDGE = 0.5;   /* 스크롤 끝 도달 판정 여유(px) */
 
   const state = {
     db: null,
@@ -87,6 +96,16 @@
     noteEls: new Map(),
     initialNoteIds: new Set(),
     notesReady: false,
+    /* 메모 스크롤 (수동 슬라이드 + 자동 위↔아래 왕복) */
+    noteScroll: {
+      raf: null, lastTs: 0, dir: 1, pauseUntil: 0, userUntil: 0,
+      frac: [0, 0], /* 소수 픽셀 누적기 — 느린 속도에서도 정수 scrollTop 반올림에 걸리지 않게 */
+      dragging: false, dragCol: null, dragPointer: null, dragStartY: 0, dragStartTop: 0,
+      touchActive: false,
+    },
+    /* QR 코드 */
+    qrUrl: '',
+    qrFailed: false,
     /* 기타 */
     isAdmin: false,
     uid: null,
@@ -110,6 +129,8 @@
     }
     applyBackground(s.background.index, false);
     syncPlayer(s.player, false);
+    applyNoteScrollSettings();
+    applyQrVisibility();
   }
 
   function loadSeasonAssets(season) {
@@ -794,8 +815,10 @@
     return els.notesLeft.childElementCount <= els.notesRight.childElementCount ? els.notesLeft : els.notesRight;
   }
 
-  function trimColumn(col) {
-    while (col.childElementCount > 4) {
+  /* 전체 활성 메모가 MAX_ACTIVE_NOTES 를 넘을 때만 가장 오래된 말풍선부터 정리 */
+  function trimColumns() {
+    while (els.notesLeft.childElementCount + els.notesRight.childElementCount > MAX_ACTIVE_NOTES) {
+      const col = els.notesLeft.childElementCount >= els.notesRight.childElementCount ? els.notesLeft : els.notesRight;
       const first = col.firstElementChild;
       if (!first) break;
       const id = first.getAttribute('data-id');
@@ -820,8 +843,212 @@
     el.appendChild(t);
     el.appendChild(n);
     col.appendChild(el);
-    trimColumn(col);
+    trimColumns();
     state.noteEls.set(id, el);
+    updateNoteScrollLoop();
+  }
+
+  /* ── 메모 스크롤: 수동 슬라이드(드래그·휠·터치) + 자동 위↔아래 왕복 ──── */
+  function noteCols() { return [els.notesLeft, els.notesRight]; }
+  function colMax(col) { return col ? Math.max(0, col.scrollHeight - col.clientHeight) : 0; }
+  function perfNow() {
+    return (window.performance && typeof window.performance.now === 'function') ? window.performance.now() : Date.now();
+  }
+
+  /* 스크롤 가능한 열에만 페이드 마스크를 켜고, 넘치는 열이 있는지 돌려준다 */
+  function refreshNoteOverflow() {
+    let overflow = false;
+    noteCols().forEach(function (col) {
+      if (!col) return;
+      const has = colMax(col) > 2;
+      if (has) overflow = true;
+      col.classList.toggle('is-scrollable', has);
+    });
+    return overflow;
+  }
+
+  function markNoteUserInteract(ms) {
+    const st = state.noteScroll;
+    const dur = typeof ms === 'number' ? ms : TIMING.scrollUserPauseMs;
+    st.userUntil = Math.max(st.userUntil, perfNow() + dur);
+    st.frac = [0, 0];
+  }
+
+  function stopNoteScrollLoop() {
+    const st = state.noteScroll;
+    if (st.raf != null) {
+      cancelAnimationFrame(st.raf);
+      st.raf = null;
+    }
+    st.lastTs = 0;
+    st.frac = [0, 0];
+  }
+
+  /* autoScroll 이 켜져 있고 실제로 넘치는 메모가 있을 때만 rAF 루프를 돌린다 */
+  function updateNoteScrollLoop() {
+    const st = state.noteScroll;
+    const overflow = refreshNoteOverflow();
+    const ns = state.settings.notesScroll || { autoScroll: false, speed: HC.NOTE_SCROLL_SPEED_DEFAULT };
+    const want = !!ns.autoScroll && overflow;
+    if (want && st.raf == null) {
+      st.lastTs = 0;
+      st.raf = requestAnimationFrame(tickNoteScroll);
+    } else if (!want && st.raf != null) {
+      stopNoteScrollLoop();
+    }
+  }
+
+  function applyNoteScrollSettings() {
+    /* speed 는 tickNoteScroll 이 매 프레임 state.settings.notesScroll.speed 를 바로 읽는다 (재로드 없이 즉시 반영) */
+    updateNoteScrollLoop();
+  }
+
+  function tickNoteScroll(ts) {
+    const st = state.noteScroll;
+    st.raf = requestAnimationFrame(tickNoteScroll);
+    const ns = state.settings.notesScroll || { autoScroll: false, speed: HC.NOTE_SCROLL_SPEED_DEFAULT };
+    if (!ns.autoScroll) return;
+    const cols = noteCols();
+    let overflow = false;
+    for (let i = 0; i < cols.length; i++) { if (colMax(cols[i]) > 2) { overflow = true; break; } }
+    if (!overflow) return;
+    const now = (typeof ts === 'number') ? ts : perfNow();
+    if (!st.lastTs) { st.lastTs = now; return; }
+    const dt = Math.min(0.08, Math.max(0, (now - st.lastTs) / 1000));
+    st.lastTs = now;
+    if (st.dragging) return; /* 사용자가 잡고 있는 동안엔 절대 싸우지 않음 */
+    if (now < st.userUntil) return; /* 방금 직접 스크롤한 직후엔 잠시 쉼 */
+    if (now < st.pauseUntil) return; /* 끝(위/아래)에 닿은 뒤의 짧은 멈춤 */
+
+    const speed = HC.clamp(Number(ns.speed) || HC.NOTE_SCROLL_SPEED_DEFAULT, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX);
+    let atEnd = true;
+    for (let i = 0; i < cols.length; i++) {
+      const col = cols[i];
+      const max = colMax(col);
+      if (max <= 2) continue;
+      /* 소수 픽셀을 누적해 1px 단위로 반영 (20 px/s 같은 느린 속도도 매끄럽게) */
+      st.frac[i] += st.dir * speed * dt;
+      const whole = st.frac[i] > 0 ? Math.floor(st.frac[i]) : Math.ceil(st.frac[i]);
+      if (whole !== 0) {
+        st.frac[i] -= whole;
+        col.scrollTop = HC.clamp(col.scrollTop + whole, 0, max);
+      }
+      const top = col.scrollTop;
+      if (st.dir > 0 ? top < max - NOTE_SCROLL_EDGE : top > NOTE_SCROLL_EDGE) atEnd = false;
+    }
+    if (atEnd) {
+      /* 아래 끝 → 위로, 위 끝 → 아래로 (왕복) + 짧은 멈춤 */
+      st.dir = st.dir > 0 ? -1 : 1;
+      st.pauseUntil = now + TIMING.scrollPauseMs;
+      st.frac = [0, 0];
+    }
+  }
+
+  function bindNoteScroll() {
+    const st = state.noteScroll;
+    noteCols().forEach(function (col) {
+      if (!col) return;
+
+      /* 마우스 휠·트랙패드: 브라우저 기본 스크롤에 맡기고 잠시 자동을 쉼 */
+      col.addEventListener('wheel', function () { markNoteUserInteract(); }, { passive: true });
+
+      /* 터치: 브라우저의 관성 스크롤(pan-y)을 그대로 쓰고, 손을 뗀 뒤 잠시 쉼 */
+      col.addEventListener('touchstart', function () {
+        st.touchActive = true;
+        markNoteUserInteract();
+      }, { passive: true });
+      const endTouch = function () {
+        if (!st.touchActive) return;
+        st.touchActive = false;
+        markNoteUserInteract();
+      };
+      col.addEventListener('touchend', endTouch, { passive: true });
+      col.addEventListener('touchcancel', endTouch, { passive: true });
+      col.addEventListener('scroll', function () {
+        if (st.touchActive) markNoteUserInteract();
+      }, { passive: true });
+
+      /* 마우스·펜 드래그 (전자칠판 터치스크린 포함): 잡은 채로 위아래로 밀어 스크롤 */
+      col.addEventListener('pointerdown', function (ev) {
+        if (ev.pointerType === 'touch') { markNoteUserInteract(); return; }
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+        if (colMax(col) <= 2) return;
+        st.dragging = true;
+        st.dragCol = col;
+        st.dragPointer = ev.pointerId;
+        st.dragStartY = ev.clientY;
+        st.dragStartTop = col.scrollTop;
+        col.classList.add('dragging');
+        try { col.setPointerCapture(ev.pointerId); } catch (_) {}
+        markNoteUserInteract();
+        ev.preventDefault();
+      });
+
+      col.addEventListener('pointermove', function (ev) {
+        if (!st.dragging || st.dragCol !== col || ev.pointerId !== st.dragPointer) return;
+        const dy = ev.clientY - st.dragStartY;
+        col.scrollTop = HC.clamp(st.dragStartTop - dy, 0, colMax(col));
+        ev.preventDefault();
+      });
+
+      const endDrag = function (ev) {
+        if (!st.dragging || st.dragCol !== col) return;
+        if (ev && ev.pointerId !== undefined && ev.pointerId !== st.dragPointer) return;
+        st.dragging = false;
+        st.dragPointer = null;
+        col.classList.remove('dragging');
+        try { if (ev && ev.pointerId !== undefined) col.releasePointerCapture(ev.pointerId); } catch (_) {}
+        markNoteUserInteract(); /* 손을 뗀 뒤에도 잠시 자동 스크롤을 쉽니다 */
+      };
+      col.addEventListener('pointerup', endDrag);
+      col.addEventListener('pointercancel', endDrag);
+      col.addEventListener('lostpointercapture', function () {
+        if (st.dragging && st.dragCol === col) {
+          st.dragging = false; st.dragPointer = null;
+          col.classList.remove('dragging');
+          markNoteUserInteract();
+        }
+      });
+    });
+
+    window.addEventListener('resize', function () { updateNoteScrollLoop(); }, { passive: true });
+  }
+
+  /* ── 학생 페이지 QR 코드 ─────────────────────────────────────────────── */
+  function qrTargetUrl() {
+    try { return new URL('../', window.location.href).href; } catch (_) { return 'https://hc.jjy0205.site/'; }
+  }
+
+  function buildQrCard() {
+    if (!els.qrCard || !els.qrCodeBox) return;
+    const url = qrTargetUrl();
+    state.qrUrl = url;
+    if (els.qrUrl) {
+      let host = url;
+      try { host = new URL(url).host || url; } catch (_) {}
+      els.qrUrl.textContent = host;
+    }
+    try {
+      if (typeof window.qrcode !== 'function') throw new Error('qrcode library missing');
+      const qr = window.qrcode(0, 'M');
+      qr.addData(url, 'Byte');
+      qr.make();
+      els.qrCodeBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+      els.qrCard.setAttribute('data-url', url);
+      els.qrCard.setAttribute('data-modules', String(qr.getModuleCount()));
+    } catch (err) {
+      state.qrFailed = true;
+      els.qrCodeBox.innerHTML = '';
+      els.qrCard.setAttribute('data-url', '');
+      console.warn('[HC] QR code generation failed', err);
+    }
+  }
+
+  function applyQrVisibility() {
+    if (!els.qrCard) return;
+    const show = !state.qrFailed && !!(state.settings.qrCode && state.settings.qrCode.enabled);
+    els.qrCard.classList.toggle('is-hidden', !show);
+    els.qrCard.setAttribute('aria-hidden', String(!show));
   }
 
   function updateBubble(id, note) {
@@ -839,7 +1066,7 @@
     state.noteEls.delete(id);
     el.classList.remove('pop-in', 'settle-in');
     el.classList.add('leaving');
-    setTimeout(function () { el.remove(); }, 340);
+    setTimeout(function () { el.remove(); updateNoteScrollLoop(); }, 340);
   }
 
   function bindSeasonListeners(season) {
@@ -852,7 +1079,7 @@
     els.notesLeft.innerHTML = '';
     els.notesRight.innerHTML = '';
 
-    const notesQuery = state.db.ref('notes/' + season).orderByChild('createdAt').limitToLast(30);
+    const notesQuery = state.db.ref('notes/' + season).orderByChild('createdAt').limitToLast(NOTES_QUERY_LIMIT);
 
     notesQuery.once('value').then(function (snap) {
       if (state.season !== season) return;
@@ -866,9 +1093,10 @@
         }
       });
       list.sort(function (a, b) { return (a.note.createdAt || 0) - (b.note.createdAt || 0); });
-      const active = list.filter(function (x) { return x.note.deleted !== true; }).slice(-8);
+      const active = list.filter(function (x) { return x.note.deleted !== true; }).slice(-MAX_ACTIVE_NOTES);
       active.forEach(function (x) { addBubble(x.id, x.note, false); });
       state.notesReady = true;
+      updateNoteScrollLoop();
     }).catch(function () { state.notesReady = true; });
 
     const onAdded = function (snap) {
@@ -1001,6 +1229,9 @@
 
     loadYouTubeApi();
     state.wdTimer = setInterval(tickWatchdog, TIMING.tickMs);
+
+    buildQrCard();
+    bindNoteScroll();
 
     state.db.ref('settings').on('value', function (snap) {
       handleSettings(snap.val());

@@ -89,11 +89,29 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 .notes-field {
   position: fixed; inset: 0; z-index: 3; pointer-events: none;
   display: flex; justify-content: space-between; align-items: flex-start;
-  padding: 84px 26px 150px;
+  padding: 84px 26px 190px;
 }
-.notes-col { width: min(310px, 27vw); display: flex; flex-direction: column; gap: 12px; }
+.notes-col {
+  width: min(310px, 27vw); height: 100%; max-height: 100%;
+  display: flex; flex-direction: column; gap: 12px;
+  pointer-events: auto;
+  overflow-y: auto; overflow-x: hidden;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: none; -ms-overflow-style: none;
+  cursor: grab; -webkit-overflow-scrolling: touch;
+}
+.notes-col::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.notes-col.dragging { cursor: grabbing; }
+/* 스크롤 내용이 있을 때만 아래쪽을 부드럽게 페이드 */
+.notes-col.is-scrollable {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 38px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 38px), transparent 100%);
+}
+/* 맨 아래로 내려왔을 때 마지막 말풍선이 페이드에 가리지 않도록 여유 공간 */
+.notes-col::after { content: ''; display: block; flex: 0 0 30px; }
 .note-bubble {
-  position: relative; transform-origin: 30% 100%;
+  position: relative; transform-origin: 30% 100%; flex: 0 0 auto;
   background: rgba(255, 255, 255, 0.95); color: #1f2430;
   border-radius: 20px; padding: 14px 16px 12px;
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.2);
@@ -129,6 +147,31 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 @keyframes bubbleOut {
   to { opacity: 0; transform: scale(0.82) translateY(-8px) rotate(var(--tilt, 0deg)); }
 }
+
+/* ── 학생 페이지 QR 코드 카드 (리퀴드 글래스) ──────────────────────────── */
+.qr-card {
+  position: fixed; right: 26px; bottom: 22px; z-index: 7;
+  width: 128px; padding: 10px 10px 9px; border-radius: 20px;
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.09) 55%, rgba(255, 255, 255, 0.16) 100%);
+  backdrop-filter: blur(22px) saturate(165%); -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  transition: opacity 0.28s ease, transform 0.28s ease, visibility 0.28s;
+}
+.qr-card.is-hidden {
+  opacity: 0; visibility: hidden; transform: translateY(10px) scale(0.96); pointer-events: none;
+}
+.qr-box {
+  width: 92px; height: 92px; border-radius: 11px; overflow: hidden;
+  background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+.qr-box svg { width: 100%; height: 100%; display: block; }
+.qr-caption {
+  margin-top: 2px; font-size: 12px; font-weight: 800; letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.95); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45); white-space: nowrap;
+}
+.qr-url { font-size: 10px; font-weight: 700; letter-spacing: 0.02em; color: rgba(255, 255, 255, 0.7); }
 
 /* ── 떠오르는 이모지 ──────────────────────────────────────────────────────── */
 .emoji-field { position: fixed; inset: 0; z-index: 4; overflow: hidden; pointer-events: none; }
@@ -241,8 +284,12 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 
 /* ── 반응형 (작은 화면) ──────────────────────────────────────────────────── */
 @media (max-width: 960px) {
-  .notes-field { padding: 70px 12px 140px; }
+  .notes-field { padding: 70px 12px 190px; }
   .notes-col { width: 42vw; gap: 8px; }
+  .qr-card { width: 104px; padding: 7px 7px 7px; border-radius: 16px; gap: 3px; right: 10px; bottom: 88px; }
+  .qr-box { width: 62px; height: 62px; border-radius: 8px; }
+  .qr-caption { font-size: 10px; }
+  .qr-url { display: none; }
   .np-title { max-width: 86vw; font-size: clamp(24px, 7vw, 44px); }
   .np-artist { max-width: 88vw; font-size: clamp(14px, 3.4vw, 22px); }
   .front-center { justify-content: flex-start; padding-top: 26vh; }

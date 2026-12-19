@@ -75,6 +75,19 @@
     limitName: $('#limitName'),
     limitsSave: $('#limitsSave'),
 
+    /* 쪽지 자동 스크롤 */
+    noteScrollState: $('#noteScrollState'),
+    noteAutoScrollToggle: $('#noteAutoScrollToggle'),
+    noteAutoScrollText: $('#noteAutoScrollText'),
+    noteSpeed: $('#noteSpeed'),
+    noteSpeedOut: $('#noteSpeedOut'),
+
+    /* 학생 페이지 QR 코드 */
+    qrState: $('#qrState'),
+    qrEnabledToggle: $('#qrEnabledToggle'),
+    qrEnabledText: $('#qrEnabledText'),
+    qrTargetUrl: $('#qrTargetUrl'),
+
     /* 메모 */
     notesSummary: $('#notesSummary'),
     notesSeasonSelect: $('#notesSeasonSelect'),
@@ -219,6 +232,8 @@
     if (!state.emojiDirty) state.pendingEmojis = state.settings.allowedEmojis.slice();
     renderEmojiEditor();
     syncLimitInputs();
+    renderNoteScrollSection();
+    renderQrSection();
     refreshSeasonSelects();
 
     const season = state.settings.season;
@@ -511,6 +526,55 @@
     }).finally(function () {
       els.limitsSave.disabled = false;
     });
+  }
+
+  /* ── 렌더: 쪽지 자동 스크롤 ──────────────────────────────────────────── */
+  function setNoteSpeedSliderUI(v) {
+    const val = Math.round(HC.clamp(Number(v) || HC.NOTE_SCROLL_SPEED_DEFAULT, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX));
+    els.noteSpeedOut.textContent = val + ' px/s';
+    const pct = ((val - HC.NOTE_SCROLL_SPEED_MIN) / (HC.NOTE_SCROLL_SPEED_MAX - HC.NOTE_SCROLL_SPEED_MIN)) * 100;
+    els.noteSpeed.style.setProperty('--vol', pct.toFixed(1) + '%');
+  }
+
+  function renderNoteScrollSection() {
+    const ns = state.settings.notesScroll;
+    const on = !!ns.autoScroll;
+    els.noteAutoScrollToggle.classList.toggle('on', on);
+    els.noteAutoScrollToggle.setAttribute('aria-pressed', String(on));
+    els.noteAutoScrollText.textContent = on ? '켜짐' : '꺼짐';
+    els.noteScrollState.textContent = on ? ('켜짐 · ' + ns.speed + ' px/s') : '꺼짐';
+    if (document.activeElement !== els.noteSpeed) {
+      els.noteSpeed.value = String(ns.speed);
+      setNoteSpeedSliderUI(ns.speed);
+    }
+  }
+
+  function writeNoteScroll(patch, okMsg) {
+    return state.db.ref('settings/notesScroll').update(patch).then(function () {
+      if (okMsg) HC.toast(okMsg, 'ok');
+    }).catch(function (err) {
+      HC.toast('자동 스크롤 설정 저장 실패: ' + friendlyErr(err), 'err');
+    });
+  }
+
+  let noteSpeedTimer = null;
+  let noteSpeedPending = null;
+
+  function flushNoteSpeed(withToast) {
+    if (noteSpeedTimer) { clearTimeout(noteSpeedTimer); noteSpeedTimer = null; }
+    if (noteSpeedPending === null) return;
+    const v = noteSpeedPending;
+    noteSpeedPending = null;
+    writeNoteScroll({ speed: v }, withToast ? ('쪽지 자동 스크롤 속도를 ' + v + ' px/s 로 저장했어요.') : '');
+  }
+
+  /* ── 렌더: 학생 페이지 QR 코드 ──────────────────────────────────────── */
+  function renderQrSection() {
+    const on = !!state.settings.qrCode.enabled;
+    els.qrEnabledToggle.classList.toggle('on', on);
+    els.qrEnabledToggle.setAttribute('aria-pressed', String(on));
+    els.qrEnabledText.textContent = on ? '표시 중' : '숨김';
+    els.qrState.textContent = on ? '전자칠판에 표시 중' : '숨김';
   }
 
   /* ── 학생 메모 관리 ───────────────────────────────────────────────────── */
@@ -919,6 +983,53 @@
     /* 제한 */
     els.limitsSave.addEventListener('click', saveLimits);
 
+    /* 쪽지 자동 스크롤 */
+    els.noteAutoScrollToggle.addEventListener('click', function () {
+      const prev = !!state.settings.notesScroll.autoScroll;
+      const next = !prev;
+      state.settings.notesScroll.autoScroll = next;
+      renderNoteScrollSection();
+      state.db.ref('settings/notesScroll').update({ autoScroll: next }).then(function () {
+        HC.toast(next ? '쪽지 자동 스크롤을 켰어요.' : '쪽지 자동 스크롤을 껐어요.', 'ok');
+      }).catch(function (err) {
+        state.settings.notesScroll.autoScroll = prev;
+        renderNoteScrollSection();
+        HC.toast('자동 스크롤 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+    els.noteSpeed.addEventListener('input', function () {
+      const v = Math.round(HC.clamp(Number(els.noteSpeed.value) || HC.NOTE_SCROLL_SPEED_DEFAULT, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX));
+      setNoteSpeedSliderUI(v);
+      if (state.settings.notesScroll.autoScroll) els.noteScrollState.textContent = '켜짐 · ' + v + ' px/s';
+      noteSpeedPending = v;
+      if (noteSpeedTimer) clearTimeout(noteSpeedTimer);
+      noteSpeedTimer = setTimeout(function () { flushNoteSpeed(true); }, 220);
+    });
+    els.noteSpeed.addEventListener('change', function () {
+      const v = Math.round(HC.clamp(Number(els.noteSpeed.value) || HC.NOTE_SCROLL_SPEED_DEFAULT, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX));
+      setNoteSpeedSliderUI(v);
+      if (state.settings.notesScroll.autoScroll) els.noteScrollState.textContent = '켜짐 · ' + v + ' px/s';
+      if (noteSpeedTimer || noteSpeedPending !== null) {
+        noteSpeedPending = v;
+        flushNoteSpeed(true);
+      }
+    });
+
+    /* 학생 페이지 QR 코드 */
+    els.qrEnabledToggle.addEventListener('click', function () {
+      const prev = !!state.settings.qrCode.enabled;
+      const next = !prev;
+      state.settings.qrCode.enabled = next;
+      renderQrSection();
+      state.db.ref('settings/qrCode').update({ enabled: next }).then(function () {
+        HC.toast(next ? '전자칠판에 학생 페이지 QR 코드를 표시해요.' : '전자칠판에서 QR 코드를 숨겼어요.', 'ok');
+      }).catch(function (err) {
+        state.settings.qrCode.enabled = prev;
+        renderQrSection();
+        HC.toast('QR 표시 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
     /* 메모 관리 */
     els.notesSeasonSelect.addEventListener('change', function () {
       const val = els.notesSeasonSelect.value;
@@ -965,6 +1076,8 @@
     state.manifest = { season: 'christmas', default: '0.png', files: ['0.png'] };
     state.filter = 'all';
     state.search = '';
+    noteSpeedPending = null;
+    if (noteSpeedTimer) { clearTimeout(noteSpeedTimer); noteSpeedTimer = null; }
     els.notesSearch.value = '';
     HC.$$('.tab', els.notesFilterTabs).forEach(function (t) {
       t.classList.toggle('active', t.getAttribute('data-filter') === 'all');

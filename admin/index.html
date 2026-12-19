@@ -177,6 +177,45 @@
       <button class="btn primary" id="emojiSave" type="button">이모지 설정 저장</button>
     </section>
 
+    <!-- 4-1. 쪽지 자동 스크롤 -->
+    <section class="card admin-sec wide" id="secNoteScroll" aria-labelledby="hNoteScroll">
+      <div class="sec-head">
+        <h2 id="hNoteScroll">🔃 쪽지 자동 스크롤</h2>
+        <span class="sec-sub" id="noteScrollState">—</span>
+      </div>
+      <p class="hint">전자칠판(/front)의 학생 쪽지가 아래로 천천히 내려갔다가 다시 위로 올라오며 <b>위↔아래 왕복</b>합니다. 전자칠판에서는 마우스 드래그·휠·터치로 직접 슬라이드할 수 있고, 손을 대면 잠시 자동 스크롤을 멈춥니다.</p>
+      <div class="ns-controls">
+        <div class="ns-toggle-wrap">
+          <span class="ns-label">자동 스크롤</span>
+          <button class="toggle-btn on" id="noteAutoScrollToggle" type="button" aria-pressed="true">
+            <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="noteAutoScrollText">켜짐</span>
+          </button>
+        </div>
+        <label class="field ns-speed-field">
+          <span>속도 <b id="noteSpeedOut">28 px/s</b></span>
+          <input type="range" id="noteSpeed" class="vol-slider" min="5" max="120" step="1" value="28" aria-label="쪽지 자동 스크롤 속도 (px/s)" />
+          <div class="speed-scale"><span>느림</span><span>빠름</span></div>
+        </label>
+      </div>
+      <p class="hint">5 ~ 120 px/s (기본 28 px/s) · 쪽지가 화면보다 많아 스크롤이 필요할 때만 움직입니다. 바꾸면 전자칠판에 바로 반영됩니다.</p>
+    </section>
+
+    <!-- 4-2. 학생 페이지 QR 코드 -->
+    <section class="card admin-sec" id="secQr" aria-labelledby="hQr">
+      <div class="sec-head">
+        <h2 id="hQr">📱 학생 페이지 QR 코드</h2>
+        <span class="sec-sub" id="qrState">—</span>
+      </div>
+      <div class="toggle-row">
+        <span class="ns-label">전자칠판에 QR 표시</span>
+        <button class="toggle-btn on" id="qrEnabledToggle" type="button" aria-pressed="true">
+          <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="qrEnabledText">표시 중</span>
+        </button>
+      </div>
+      <p class="hint">전자칠판 오른쪽 아래에 학생 페이지로 이동하는 QR 코드 카드를 띄웁니다. 끄면 전자칠판에서 바로 사라져요.</p>
+      <p class="hint qr-target">연결 주소 <code id="qrTargetUrl">https://hc.jjy0205.site/</code></p>
+    </section>
+
     <!-- 5. 메모 제한 -->
     <section class="card admin-sec" id="secLimits" aria-labelledby="hLimits">
       <div class="sec-head">

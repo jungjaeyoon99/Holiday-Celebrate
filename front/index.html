@@ -27,6 +27,13 @@
   <div class="notes-col" id="notesRight"></div>
 </div>
 
+<!-- 학생 페이지 QR 코드 (관리자 설정 settings/qrCode.enabled 로 표시/숨김) -->
+<aside class="qr-card is-hidden" id="qrCard" aria-label="학생 페이지 QR 코드" aria-hidden="true">
+  <div class="qr-box" id="qrCodeBox" role="img" aria-label="학생 페이지로 이동하는 QR 코드"></div>
+  <div class="qr-caption">쪽지·이모지 보내기</div>
+  <div class="qr-url" id="qrUrl">hc.jjy0205.site</div>
+</aside>
+
 <!-- 떠오르는 이모지 -->
 <div class="emoji-field" id="emojiField" aria-hidden="true"></div>
 
@@ -78,6 +85,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
 <script src="../js/common.js"></script>
+<script src="../js/qrcode-generator.js"></script>
 <script src="../js/front.js"></script>
 </body>
 </html>
