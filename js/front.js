@@ -119,6 +119,11 @@
     unlockTimer: null,
     localHintShown: false,
     frontControlsLocked: false,
+    /* 강제 실시간 연동 고정 (settings/sync.forceLocked) */
+    forceLocked: false,
+    /* 관리자 ‘모든 화면 실시간 강제 연동’ 신호 (settings/sync.seq) */
+    forceSyncInit: false,
+    lastSeenForceSyncSeq: 0,
     sound: HC.createSoundKit(),
   };
 
@@ -150,10 +155,12 @@
     if (!state.bgOverride) applyBackground(serverBgRaw, false);
     /* 플레이어: 서버 스냅샷이 실제로 바뀐 경우에만 차등 반영한다 (로컬 조절 보존). */
     applyServerPlayer(s.player);
+    applyForceSyncLock(s.sync && s.sync.forceLocked === true);
     applyNoteScrollSettings();
     applyQrVisibility();
     applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
     applyBackgroundNextButton();
+    handleForceSyncSignal(s.sync);
     updateSyncButton();
   }
 
@@ -753,26 +760,34 @@
   function updateSyncButton() {
     if (!els.syncBtn) return;
     const diverged = !isFrontSyncedToServer();
-    els.syncBtn.hidden = !diverged;
-    els.syncBtn.disabled = !diverged || state.frontControlsLocked;
-    els.syncBtn.setAttribute('aria-hidden', String(!diverged));
+    /* 강제 실시간 연동 고정 중에는 항상 숨김 (이미 서버 상태로 강제 동기화됨) */
+    const hide = state.forceLocked || !diverged;
+    els.syncBtn.hidden = hide;
+    els.syncBtn.disabled = hide || state.frontControlsLocked;
+    els.syncBtn.setAttribute('aria-hidden', String(hide));
   }
 
-  function syncLocalToServer() {
+  function syncLocalToServer(message, silent) {
     const p = state.dbPlayer || state.settings.player;
     state.bgOverride = false;
     state.playerOverride = false;
+    state.serverBgIndex = Number(state.settings.background && state.settings.background.index) || 0;
     if (state.manifest && state.manifest.files && state.manifest.files.length) {
       applyBackground(state.settings.background.index, false);
     }
     if (p) {
       const mode = p.mode === 'embed' ? 'embed' : 'list';
+      state.mode = mode;
       applyVolume(p.volume);
       if (mode === 'embed') {
         const sid = p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID;
-        if (!state.isEmbed || state.embedVideoId !== sid) selectEmbed(p.embedVideoId, p.embedTitle, p.isPlaying);
-        else if (!!state.shouldPlay !== !!p.isPlaying) setPlaying(p.isPlaying);
-        else updatePlayerUI();
+        if (!state.isEmbed || state.embedVideoId !== sid) {
+          selectEmbed(p.embedVideoId, p.embedTitle, p.isPlaying);
+        } else {
+          state.embedTitle = p.embedTitle || '';
+          if (!!state.shouldPlay !== !!p.isPlaying) setPlaying(p.isPlaying);
+          else updatePlayerUI();
+        }
       } else if (state.tracks.length) {
         const sIdx = HC.mod(Number(p.trackIndex) || 0, state.tracks.length);
         if (state.isEmbed || state.playingIndex !== sIdx) selectTrack(p.trackIndex, p.isPlaying);
@@ -785,7 +800,42 @@
       }
     }
     updateSyncButton();
-    HC.toast('실시간 연동 · 서버 설정 상태에 맞췄어요.', 'ok');
+    if (!silent) HC.toast(typeof message === 'string' && message ? message : '실시간 연동 · 서버 설정 상태에 맞췄어요.', 'ok');
+  }
+
+  /* ── 강제 실시간 연동 고정 (settings/sync.forceLocked) ────────────────────
+     켜져 있으면 로컬 조절을 모두 지우고 플레이어 독·다음 배경 버튼·실시간 연동 버튼을
+     숨기며 모든 로컬 핸들러를 막는다. 꺼지면 frontControls.locked / allowBackgroundNext 에
+     따른 기존 허용 설정대로 즉시 돌아간다. */
+  function applyForceSyncLock(forceLocked) {
+    const on = forceLocked === true;
+    const wasOn = state.forceLocked;
+    state.forceLocked = on;
+    document.body.classList.toggle('force-sync-locked', on);
+    if (on && (!wasOn || state.playerOverride || state.bgOverride || !isFrontSyncedToServer())) {
+      syncLocalToServer(null, true); /* 조용히 강제 동기화 — 토스트는 필요 시 seq 신호가 담당 */
+    }
+  }
+
+  /* ── 관리자 ‘모든 화면 실시간 강제 연동’ 신호 (settings/sync.seq) ─────────
+     /front 를 새로 열었을 때는 현재 seq 를 기억만 하고 토스트/강제 연동을 하지 않는다.
+     seq 가 이전보다 커지면 즉시 syncLocalToServer() 로 모든 로컬 조절(곡·재생·음량·모드·배경)을
+     지우고 현재 서버 상태로 맞춘다. frontControls.locked 여부와 무관하게 동작한다. */
+  function handleForceSyncSignal(sync) {
+    const raw = sync && typeof sync.seq === 'number' && sync.seq >= 0 ? sync.seq : 0;
+    const seq = Math.floor(raw);
+    if (!state.forceSyncInit) {
+      state.forceSyncInit = true;
+      state.lastSeenForceSyncSeq = seq;
+      return;
+    }
+    if (seq > state.lastSeenForceSyncSeq) {
+      state.lastSeenForceSyncSeq = seq;
+      syncLocalToServer('관리자가 서버 상태와 실시간 연동했어요.');
+    } else if (seq < state.lastSeenForceSyncSeq) {
+      /* 시퀀스가 초기화되더라도 다음 증가 신호를 정상 감지하도록 기준값만 맞춘다 */
+      state.lastSeenForceSyncSeq = seq;
+    }
   }
 
   /* ── 전자칠판 로컬 컨트롤 (DB 쓰기 없음) ──────────────────────────────── */
@@ -801,7 +851,7 @@
   }
 
   function control(cmd) {
-    if (state.frontControlsLocked) return; /* 관리자가 전자칠판 조작을 잠금 */
+    if (state.frontControlsLocked || state.forceLocked) return; /* 관리자가 전자칠판 조작을 잠금 */
     const n = state.tracks.length;
     if (state.isEmbed) {
       /* 임베드 모드: 재생/일시정지 로컬 조절. 이전/다음은 플레이리스트 전용 */
@@ -1195,21 +1245,23 @@
   function applyFrontControlsLock(locked) {
     const on = locked === true;
     state.frontControlsLocked = on;
-    document.body.classList.toggle('front-controls-locked', on);
+    const hide = on || state.forceLocked;
+    document.body.classList.toggle('front-controls-locked', hide);
     if (!els.playerDock) return;
-    els.playerDock.classList.toggle('is-hidden', on);
-    els.playerDock.setAttribute('aria-hidden', String(on));
-    if (on) els.playerDock.setAttribute('inert', ''); else els.playerDock.removeAttribute('inert');
-    try { els.playerDock.inert = on; } catch (_) {}
-    if (els.btnPrev) els.btnPrev.disabled = on;
-    if (els.btnPlay) els.btnPlay.disabled = on;
-    if (els.btnNext) els.btnNext.disabled = on;
-    if (els.volSlider) els.volSlider.disabled = on;
+    els.playerDock.classList.toggle('is-hidden', hide);
+    els.playerDock.setAttribute('aria-hidden', String(hide));
+    if (hide) els.playerDock.setAttribute('inert', ''); else els.playerDock.removeAttribute('inert');
+    try { els.playerDock.inert = hide; } catch (_) {}
+    if (els.btnPrev) els.btnPrev.disabled = hide;
+    if (els.btnPlay) els.btnPlay.disabled = hide;
+    if (els.btnNext) els.btnNext.disabled = hide;
+    if (els.volSlider) els.volSlider.disabled = hide;
     updateSyncButton();
   }
 
   /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만, 로컬 전용) ───── */
   function backgroundNextAllowed() {
+    if (state.forceLocked) return false; /* 강제 실시간 연동 고정 중에는 배경도 로컬로 못 바꿈 */
     return !!(state.settings.frontControls && state.settings.frontControls.allowBackgroundNext === true);
   }
   function applyBackgroundNextButton() {
@@ -1384,7 +1436,7 @@
     els.unlockBadge.addEventListener('click', onGesture);
 
     els.volSlider.addEventListener('input', function () {
-      if (state.frontControlsLocked) return; /* 잠기면 볼륨 조절 불가 */
+      if (state.frontControlsLocked || state.forceLocked) return; /* 잠기면 볼륨 조절 불가 */
       const v = Number(els.volSlider.value);
       applyVolume(v);
       state.playerOverride = true;

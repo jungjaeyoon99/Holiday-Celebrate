@@ -142,6 +142,8 @@
 - **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
   - **전자칠판은 Firebase `settings/*` 에 절대 쓰지 않습니다** (관리자로 로그인돼 있어도 · 토글이 허용이어도): 버튼·음량·다음 배경은 모두 **이 화면에서만** 로컬로 동작하며 서버 설정은 바뀌지 않습니다
   - **실시간 연동 버튼** (음량 슬라이더 오른쪽): 로컬 상태(`trackIndex`/`isPlaying`/`volume` + 배경 `bgIndex`)가 서버 `settings` 와 **이미 맞춰져 있으면 버튼을 숨기고**, 달라졌을 때만 컴팩트한 **`실시간 연동`** 버튼을 표시합니다. 누르면 로컬 조절을 모두 지우고 서버의 현재 트랙·재생 상태·음량·배경으로 즉시 맞추며 버튼이 사라집니다. 관리자가 `settings/player`·`settings/background` 를 바꾸면 그 값이 바로 반영됩니다
+  - **🔄 관리자 강제 실시간 연동** (`settings/sync.seq`): `/admin` 의 `🔄 모든 화면 실시간 강제 연동` 버튼이 `settings/sync.seq` 를 +1 하면, 열려 있는 모든 `/front` 가 그 증가를 감지해 **즉시 `syncLocalToServer()` 로 곡·재생/일시정지·음량·모드·배경의 모든 로컬 조절을 지우고 현재 서버 상태로 맞춥니다.** 토스트 `관리자가 서버 상태와 실시간 연동했어요.` · `실시간 연동` 버튼까지 바로 숨김 · `frontControls.locked` 여부와 무관하게 동작 · 페이지를 새로 열 때는 현재 seq 를 기억만 해 불필요한 토스트/동기화가 없습니다
+  - **🔒 강제 실시간 연동 고정** (`settings/sync.forceLocked === true`): `/admin` 의 `강제 실시간 연동 고정` 토글이 켜지면 모든 `/front` 가 서버 상태에 강제로 고정됩니다. 로컬 조절을 즉시 지우고 하단 플레이어 독·음량·`🖼 다음 배경 ›` 버튼·`실시간 연동` 버튼을 숨기고 모든 로컬 핸들러(이전/재생/다음/음량/다음 배경)를 막으며, 관리자의 곡·재생/일시정지·음량·모드·배경 변경을 즉시 따라갑니다. `frontControls.locked === false` 나 `allowBackgroundNext === true` 여도 강제 고정이 우선합니다. 토글을 끄면(`false`) 기존 `frontControls.locked`·`allowBackgroundNext` 허용 설정대로 바로 돌아갑니다
   - **🔒 전자칠판 음악·볼륨 조작 차단** (`settings/frontControls.locked === true`, 관리자 토글 OFF `차단됨`): 하단 플레이어 UI 전체(재생/이전/다음/음량)가 부드럽게 사라지고(`is-hidden` · `visibility:hidden` · `pointer-events:none` · `inert` · 버튼 비활성) 자바스크립트 가드도 함께 막힙니다. 음악은 관리자 설정(`settings/player`)대로 계속 자동 재생되며, 브라우저 자동재생 잠금을 푸는 **“👆 화면을 누르면 음악이 시작됩니다”** 배지는 그대로 동작합니다. 잠금을 풀면(ON `허용 중`) 하단 UI 가 바로 돌아옵니다
 - **🖼 작은 ‘다음 배경’ 버튼** (왼쪽 아래 모서리 · 리퀴드 글래스): `settings/frontControls.allowBackgroundNext === true` 일 때만 나타나는 작은 버튼 (`🖼 다음 배경 ›`). 누르면 **전자칠판 로컬 배경만** `(현재+1) % 배경 수` 로 넘어갑니다(마지막이면 0 으로 순환, **DB 쓰기 없음**). 서버 배경과 달라지면 `실시간 연동` 버튼으로 맞출 수 있습니다. 꺼져 있으면 버튼이 완전히 숨겨지고 클릭 가드로 아무것도 바꾸지 않습니다. 모바일에서는 플레이어 독 위 왼쪽으로 올라가 겹치지 않습니다
 - 오른쪽 위 아주 작은 `home | admin` 링크
@@ -168,13 +170,15 @@
      - **전자칠판 음악·볼륨 조작 허용** — ON `허용 중` → `settings/frontControls.locked = false` · OFF `차단됨` → `locked = true` (끄면 `/front` 하단 재생·볼륨 UI 가 완전히 사라지고 음악은 계속 자동 재생)
      - **전자칠판에서 다음 배경 넘기기 허용** — ON `허용 중` → `settings/frontControls.allowBackgroundNext = true` · OFF `차단됨` → `false` (켜면 `/front` 왼쪽 아래에 작은 `🖼 다음 배경 ›` 버튼)
      - 두 토글 모두 **전자칠판에서만 로컬로** 동작하며 서버 `settings/player`·`settings/background` 는 바뀌지 않음. 안내 문구: “허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.” (둘 다 실시간 동기화 + 토스트 피드백, 서로 독립적으로 동작)
+     - **🔄 모든 화면 실시간 강제 연동** — 같은 카드 안 큰 빨간 버튼으로, 누르면 `settings/sync` 에 `{ seq: 기존+1, updatedAt: ServerValue.TIMESTAMP, forceLocked: 현재값 }` 를 저장해 열려 있는 모든 `/front` 를 즉시 서버 상태로 되돌림. 카드에 `마지막 강제 연동: 날짜 (방금 전) · 신호 #n` 표시, 토스트 `모든 전자칠판에 강제 실시간 연동 신호를 보냈어요.`
+     - **🔒 강제 실시간 연동 고정** — 같은 패널 안 토글(ON `고정됨` 오른쪽·초록 / OFF `해제됨` 왼쪽·회색). 켜면 `settings/sync` 에 `{ forceLocked: true, seq: 기존+1, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 모든 `/front` 를 즉시 서버 상태로 강제 고정(곡·재생·음량·모드·배경 로컬 변경 불가, 독·다음 배경·실시간 연동 버튼 숨김). 끄면 `{ forceLocked: false, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 기존 `frontControls` 허용 설정대로 복귀. 안내 문구: “켜면 모든 전자칠판이 서버 상태에 강제로 고정되어 음악·볼륨·배경을 로컬에서 바꿀 수 없어요 (끄면 기존 허용 설정대로 돌아가요).”
   - **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
   - **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
      - 각 메모: 이름 · 내용 · 시각 · IP · ipKey · 상태 배지(삭제됨/복구됨/편집됨/IP 차단됨)
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261219b` 캐시 버스팅 적용 (`admin/`, `front/`, `/`) 
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261219c` 캐시 버스팅 적용 (`admin/`, `front/`, `/`) 
 
 ---
 
@@ -196,7 +200,8 @@
     "background": { "index": 0, "updatedAt": 1766... },
     "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
     "qrCode": { "enabled": true },                       // 전자칠판에 학생 페이지 QR 표시
-    "frontControls": { "locked": false, "allowBackgroundNext": false }  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 (admin 전용)
+    "frontControls": { "locked": false, "allowBackgroundNext": false },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 (admin 전용)
+    "sync": { "seq": 0, "updatedAt": 0, "forceLocked": false }  // 강제 실시간 연동 신호·고정 (admin 전용)
   },
   "notes/{시즌}/{noteId}": {
     "name": "민수", "nameKey": "민수", "text": "메리 크리스마스!",
@@ -218,7 +223,8 @@
 | 경로 | 읽기 | 쓰기 / 검증 |
 | --- | --- | --- |
 | `roles` | 관리자 · 본인(`$uid`)만 | **항상 불가** (`".write": false`) — Console 전용 |
-| `settings` | 누구나 | **`.write` = `auth != null && roles/{uid} === 'admin'`** (관리자만 — `season`, `allowedEmojis`, `limits`, `player`, `notesScroll`, `qrCode`, `frontControls` 전부 포함). 비관리자는 어떤 형제 키도 쓸 수 없음. `frontControls` 는 `locked`·`allowBackgroundNext` boolean 만 + `$other: false` |
+| `settings` | 누구나 | **`.write` = `auth != null && roles/{uid} === 'admin'`** (관리자만 — `season`, `allowedEmojis`, `limits`, `player`, `notesScroll`, `qrCode`, `frontControls`, `sync` 전부 포함). 비관리자는 어떤 형제 키도 쓸 수 없음. `frontControls` 는 `locked`·`allowBackgroundNext` boolean 만 + `$other: false` |
+| `settings/sync` | 누구나 | **관리자 전용** (`settings` 의 admin `.write` 상속, 자체 `.write` 없음): `hasChildren(['seq','updatedAt','forceLocked'])` · `seq` ≥ 0 정수 · `updatedAt === now` · `forceLocked` boolean · `$other:false` — 원샷 강제 연동(`seq+1, updatedAt, forceLocked`)·고정 토글(`forceLocked:true + seq+1`)·해제(`update({forceLocked:false, updatedAt})`) 모두 검증 통과, guest·비관리자는 전부 거부 |
 | `settings/background` | 누구나 | **관리자 전용** (`settings` 의 admin `.write` 상속, 자체 `.write`/예외 없음): `index` 0~999 정수 · `updatedAt === now` · `{index, updatedAt}` 만 + `$other:false`. **비관리자(guest·일반 로그인)는 `allowBackgroundNext === true` 여도 쓸 수 없음** — 전자칠판은 로컬에서만 배경을 넘기고 서버엔 쓰지 않습니다 |
 | `notes/{시즌}/{noteId}` | 누구나 | **추가(append)만 비관리자 허용** — `newData.exists()` + `hasChildren(['name','nameKey','text','ip','ipKey','createdAt','deleted'])` + `!data.exists()` + 차단 IP 아님. 수정/소프트 삭제/복구는 **관리자만** · **하드 삭제 불가**. 필드별 검증 + `$other:false`: `name` 1~30자(공백만 불가) · `nameKey` 1~30자 소문자만 · `text` 1~500자 · `ip` IPv4/IPv6/`unknown`(≤45자) · `ipKey` `^[A-Za-z0-9_:-]{1,64}$` · `createdAt === now`(생성 시 **ServerValue.TIMESTAMP** 필수, 수정 시 불변) · `deleted === false`(생성 시) · `deletedAt/deletedBy/editedAt/editedBy/restoredAt/restoredBy` 는 **관리자만**(`*By` 는 `auth.uid`) · 시즌 키 `^[a-z0-9_-]{1,32}$` |
 | `emojis/{시즌}/{emojiId}` | 누구나 | 위와 동일한 **append-only** 구조 (생성만 비관리자, 차단 IP 불가, 하드 삭제 불가, `emoji` 1~16자, `createdAt === now`, `$other:false`) |
@@ -229,7 +235,7 @@
 - `notes/{시즌}` · `emojis/{시즌}` · `visitorLogs/{시즌}` 에 `.indexOn` (`createdAt`, `ipKey`, `nameKey`, `deleted`) 이 있어
   학생 페이지의 IP/이름 카운트 조회와 전자칠판의 최신 메모 쿼리가 빠르게 동작합니다.
 - `roles` 가 규칙상 쓰기 불가이므로 **관리자 권한은 Firebase Console 데이터 탭에서만** 바꿀 수 있습니다.
-- **`settings/*` 는 전부 관리자 전용**: `season`·`allowedEmojis`·`limits`·`player`·`background`·`notesScroll`·`qrCode`·`frontControls` 어느 것도 guest·비관리자는 쓸 수 없습니다(자식 키에 별도 `.write` 예외 없음). 전자칠판 조작은 전부 로컬에서만 일어나며, 서버 설정은 관리자만 바꿉니다.
+- **`settings/*` 는 전부 관리자 전용**: `season`·`allowedEmojis`·`limits`·`player`·`background`·`notesScroll`·`qrCode`·`frontControls`·`sync` 어느 것도 guest·비관리자는 쓸 수 없습니다(자식 키에 별도 `.write` 예외 없음). 전자칠판 조작은 전부 로컬에서만 일어나며, 서버 설정은 관리자만 바꿉니다.
 - **시각 검증 — `createdAt` / `background.updatedAt` 은 `newData.val() === now`**: 클라이언트가 `Date.now()` 대신 `firebase.database.ServerValue.TIMESTAMP`(`HC.serverTimestamp()`)를 보내 서버가 채운 타임스탬프가 규칙의 `now` 와 정확히 일치합니다. 위조·오래된·미래 타임스탬프는 거부됩니다.
 - **추가 전용(append-only) 구조**: 비관리자는 새 노트/이모지/로그를 **추가만** 할 수 있고, 덮어쓰기·편집·소프트 삭제·복구·하드 삭제·목록 삭제는 모두 거부됩니다. `$other: { ".validate": false }` 로 예상 밖 필드 주입(예: `deleted:true`, `editedBy`, `isAdmin`)도 막습니다.
 - IP 는 브라우저가 공개 API 로 조회해 보내는 값이라 규칙이 실제 접속 IP 를 검증할 수는 없습니다(우회 가능).
@@ -292,7 +298,7 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
 
 ## 7. 백업·검증 이력
 
-- 변경 전 백업: git 태그 **`backup-initial-20261219`** (커밋 `63335be`), **`backup-before-note-scroll-20261219`** (커밋 `e5ea75a` — 쪽지 스크롤·QR 추가 직전), **`backup-before-emoji-dock-20261219`** (커밋 `97ed5bf`), **`backup-before-admin-tabs-20261219`** (커밋 `01ca647` — admin 5탭·토글 통일·로컬 전용·전체화면 스크롤 직전).
+- 변경 전 백업: git 태그 **`backup-initial-20261219`** (커밋 `63335be`), **`backup-before-note-scroll-20261219`** (커밋 `e5ea75a` — 쪽지 스크롤·QR 추가 직전), **`backup-before-emoji-dock-20261219`** (커밋 `97ed5bf`), **`backup-before-admin-tabs-20261219`** (커밋 `01ca647` — admin 5탭·토글 통일·로컬 전용·전체화면 스크롤 직전), **`backup-before-force-sync-20261219`** (커밋 `f75227f` — 강제 실시간 연동·강제 고정 추가 직전).
 - `node --check` 로 모든 JS 문법 검사 통과, `python3 -m json.tool` 로 `database.rules.json` · `manifest.json` · `seasons.json` 검증 통과.
 - Playwright(Chromium headless) + **모의(mock) Firebase·YouTube** 로 `/`(390×844 · 1440×900), `/front`(1440×900), `/admin`(1440×900) 을 검증했습니다.
   (실제 `holiday-celebrate` Realtime Database 에는 테스트 데이터를 쓰지 않았습니다.)
@@ -313,6 +319,11 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - **전체화면 자동 스크롤**: `fullscreenchange`·`webkitfullscreenchange`·`resize`·`ResizeObserver` 로 오버플로/페이드 재계산·누적기 clamp·rAF 재시작, `:fullscreen` 에서 `100dvh` 높이 고정 — 실제 `requestFullscreen()` + 1920×1080 전환 후에도 자동 스크롤 계속, `autoScroll:false` 면 즉시 정지
   - **규칙**: `settings/background` 비관리자 예외 제거 → `settings/*` 전부 관리자 전용. **DevTools 콘솔 우회 시도 26종**(guest/non-admin 전부 거부) 포함 `scratch/hc-test/check_rules.js` **597개 통과** · `scratch/hc-test/run_ui_tests.py` **478개 통과** (콘솔 오류 0)
   - **스크린샷**: `downloads/hc-preview-admin-tabs-music.png`, `downloads/hc-preview-admin-tabs-front.png`, `downloads/hc-preview-admin-tabs-mobile.png`, `downloads/hc-preview-front-bgbtn.png`, `downloads/hc-preview-front-sync-btn.png`
+- 2026-12-19 추가 라운드 3 (`backup-before-force-sync-20261219` = `f75227f` 이후):
+  - **🔄 모든 화면 실시간 강제 연동**: `settings/sync.seq` +1 신호 → `/front` 즉시 서버 상태로 스냅(트랙·재생/일시정지·음량·배경) + `실시간 연동` 버튼 숨김 + 토스트 `관리자가 서버 상태와 실시간 연동했어요.` · 새로 연 `/front` 는 기존 seq 를 기억만 해 불필요한 토스트 없음 · `frontControls.locked=true` 상태에서도 동작 · `/front` 는 `settings/sync` 에 **0회 쓰기**
+  - **🔒 강제 실시간 연동 고정 토글**: ON(`고정됨`) → `forceLocked:true, seq+1, updatedAt` 저장 → `/front` 즉시 서버 상태로 강제 고정 · 하단 플레이어 독·음량·`다음 배경 ›`·`실시간 연동` 버튼 모두 숨김 + `inert`/비활성 + 강제 클릭·음량 입력·다음 배경 클릭 가드 · 관리자 곡·음량·일시정지·배경 변경 즉시 반영 · `frontControls.locked=false`/`allowBackgroundNext=true` 여도 강제 고정 우선 · OFF(`해제됨`) → `forceLocked:false, updatedAt` 저장 후 기존 `frontControls` 토글(`locked`·`allowBackgroundNext`)이 다시 그대로 적용되고 로컬 `다음 배경` 조절도 복귀 · 새로 연 `/front` 가 이미 `forceLocked:true` 면 바로 숨김(토스트 없음) · 모바일 390×844 가로 넘침 0
+  - **규칙**: `settings/sync` (`seq` 정수 ≥0 · `updatedAt === now` · `forceLocked` boolean · `$other:false`, admin 전용 `.write` 상속) + guest/non-admin 전부 거부 — `scratch/hc-test/check_rules.js` **665개 통과** (DevTools 콘솔 우회 37종 포함) · `scratch/hc-test/run_ui_tests.py` **551개 통과** (콘솔 오류 0)
+  - **스크린샷**: `downloads/hc-preview-admin-force-sync.png` (전자칠판 조작 권한 카드 안 강제 연동 버튼 + 강제 고정 토글)
 - 쪽지 스크롤·자동 왕복·QR 코드 검증 (모의 Firebase, 새로고침 없이 실시간 반영):
   - 규칙 (`scratch/hc-test/check_rules.js`, 146개 통과): `settings/notesScroll.autoScroll` boolean · `speed` 5~120 (4·121·문자열 거부) · `settings/qrCode.enabled` boolean · 비관리자/익명 쓰기 거부
   - UI (`scratch/hc-test/run_ui_tests.py`, 244개 통과): 쪽지 16개로 좌우 열 실제 넘침 확인 · 마우스 휠·드래그 수동 스크롤 · 자동 아래 이동 · 아래 끝에서 위로 반전 → 위 끝에서 다시 아래로(왕복) · 드래그 중 정지 + 손 뗀 뒤 유예 후 재개 · 속도 20↔120 px/s 실시간 차이 · `autoScroll:false` 즉시 정지(수동은 계속 동작) · 관리자 토글/슬라이더 저장 + 토스트 · QR 카드 표시/숨김 실시간 · QR 이미지 **cv2 로 실제 디코딩해 학생 페이지 주소 일치** · 쪽지 열/플레이어/곡명과 겹침 없음 (데스크톱 1440×900 + 모바일 390×844) · 콘솔 오류 0 · 가로 넘침 0

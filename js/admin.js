@@ -101,6 +101,12 @@
     bgNextAllowToggle: $('#bgNextAllowToggle'),
     bgNextAllowText: $('#bgNextAllowText'),
 
+    /* 모든 화면 실시간 강제 연동 */
+    forceSyncBtn: $('#forceSyncBtn'),
+    forceSyncMeta: $('#forceSyncMeta'),
+    forceLockToggle: $('#forceLockToggle'),
+    forceLockText: $('#forceLockText'),
+
     /* 메모 */
     notesSummary: $('#notesSummary'),
     notesSeasonSelect: $('#notesSeasonSelect'),
@@ -291,6 +297,7 @@
     renderNoteScrollSection();
     renderQrSection();
     renderFrontLockSection();
+    renderForceSyncSection();
     refreshSeasonSelects();
 
     const season = state.settings.season;
@@ -651,6 +658,24 @@
     els.bgNextAllowToggle.setAttribute('aria-pressed', String(bgNext));
     els.bgNextAllowText.textContent = bgNext ? '허용 중' : '차단됨';
     els.frontLockState.textContent = '음악 ' + (allowMusic ? '허용' : '차단') + ' · 배경 ' + (bgNext ? '허용' : '차단');
+  }
+
+  /* ── 렌더: 모든 화면 실시간 강제 연동 (settings/sync) ───────────────────── */
+  function renderForceSyncSection() {
+    const sync = state.settings.sync || { seq: 0, updatedAt: 0, forceLocked: false };
+    if (els.forceSyncMeta) {
+      if (Number(sync.updatedAt) > 0) {
+        els.forceSyncMeta.textContent = '마지막 강제 연동: ' + HC.fmtDateTime(sync.updatedAt) + ' (' + HC.relTime(sync.updatedAt) + ') · 신호 #' + (Number(sync.seq) || 0);
+      } else {
+        els.forceSyncMeta.textContent = '마지막 강제 연동: 아직 없음';
+      }
+    }
+    if (els.forceLockToggle) {
+      const locked = sync.forceLocked === true;
+      els.forceLockToggle.classList.toggle('on', locked);
+      els.forceLockToggle.setAttribute('aria-pressed', String(locked));
+      if (els.forceLockText) els.forceLockText.textContent = locked ? '고정됨' : '해제됨';
+    }
   }
 
   /* ── 학생 메모 관리 ───────────────────────────────────────────────────── */
@@ -1162,6 +1187,44 @@
         state.settings.frontControls.allowBackgroundNext = prev;
         renderFrontLockSection();
         HC.toast('다음 배경 넘기기 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* 모든 화면 실시간 강제 연동 — settings/sync.seq +1 로 모든 /front 에 신호 */
+    if (els.forceSyncBtn) els.forceSyncBtn.addEventListener('click', function () {
+      const sync = state.settings.sync || { seq: 0, forceLocked: false };
+      const curSeq = Number(sync.seq) || 0;
+      const nextSeq = curSeq + 1;
+      const forceLocked = sync.forceLocked === true;
+      els.forceSyncBtn.disabled = true;
+      state.db.ref('settings/sync').set({ seq: nextSeq, updatedAt: HC.serverTimestamp(), forceLocked: forceLocked }).then(function () {
+        HC.toast('모든 전자칠판에 강제 실시간 연동 신호를 보냈어요.', 'ok');
+      }).catch(function (err) {
+        HC.toast('강제 실시간 연동 실패: ' + friendlyErr(err), 'err');
+      }).finally(function () {
+        els.forceSyncBtn.disabled = false;
+      });
+    });
+
+    /* 강제 실시간 연동 고정 — ON: seq+1 로 모든 /front 즉시 고정·동기화 / OFF: forceLocked=false */
+    if (els.forceLockToggle) els.forceLockToggle.addEventListener('click', function () {
+      const sync = state.settings.sync || { seq: 0, updatedAt: 0, forceLocked: false };
+      const prevLocked = sync.forceLocked === true;
+      const nextLocked = !prevLocked;
+      state.settings.sync.forceLocked = nextLocked;
+      renderForceSyncSection();
+      const curSeq = Number(sync.seq) || 0;
+      const req = nextLocked
+        ? state.db.ref('settings/sync').set({ forceLocked: true, seq: curSeq + 1, updatedAt: HC.serverTimestamp() })
+        : state.db.ref('settings/sync').update({ forceLocked: false, updatedAt: HC.serverTimestamp() });
+      req.then(function () {
+        HC.toast(nextLocked
+          ? '강제 실시간 연동 고정을 켰어요. 모든 전자칠판이 서버 상태에 고정됩니다.'
+          : '강제 실시간 연동 고정을 해제했어요. 기존 전자칠판 허용 설정대로 돌아갑니다.', 'ok');
+      }).catch(function (err) {
+        state.settings.sync.forceLocked = prevLocked;
+        renderForceSyncSection();
+        HC.toast('강제 실시간 연동 고정 저장 실패: ' + friendlyErr(err), 'err');
       });
     });
 

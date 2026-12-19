@@ -131,6 +131,7 @@
       notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
       qrCode: { enabled: true },
       frontControls: { locked: false, allowBackgroundNext: false },
+      sync: { seq: 0, updatedAt: 0, forceLocked: false },
     };
   };
 
@@ -164,6 +165,7 @@
     const ns = r.notesScroll && typeof r.notesScroll === 'object' ? r.notesScroll : {};
     const qr = r.qrCode && typeof r.qrCode === 'object' ? r.qrCode : {};
     const fc = r.frontControls && typeof r.frontControls === 'object' ? r.frontControls : {};
+    const sy = r.sync && typeof r.sync === 'object' ? r.sync : {};
     const nsSpeedRaw = (ns.speed === null || ns.speed === undefined || ns.speed === '') ? NaN : Number(ns.speed);
     const nsSpeed = Number.isFinite(nsSpeedRaw)
       ? Math.round(HC.clamp(nsSpeedRaw, HC.NOTE_SCROLL_SPEED_MIN, HC.NOTE_SCROLL_SPEED_MAX))
@@ -202,6 +204,11 @@
       frontControls: {
         locked: fc.locked === true,
         allowBackgroundNext: fc.allowBackgroundNext === true,
+      },
+      sync: {
+        seq: intOr(sy.seq, 0),
+        updatedAt: intOr(sy.updatedAt, 0),
+        forceLocked: sy.forceLocked === true,
       },
     };
   };

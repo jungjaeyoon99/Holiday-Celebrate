@@ -9,8 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-<link rel="stylesheet" href="../css/base.css?v=20261219b" />
-<link rel="stylesheet" href="../css/admin.css?v=20261219b" />
+<link rel="stylesheet" href="../css/base.css?v=20261219c" />
+<link rel="stylesheet" href="../css/admin.css?v=20261219c" />
 </head>
 <body class="admin-page">
 
@@ -182,6 +182,27 @@
           </button>
         </div>
         <p class="hint" id="bgNextAllowHint">켜면 전자칠판 왼쪽 아래에 작은 <b>다음 배경</b> 버튼이 나타나요. 누르면 배경만 다음 장으로(+1 또는 처음으로) 넘어가고, 음악·볼륨·다른 설정은 바꿀 수 없어요. 허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.</p>
+
+        <!-- 모든 전자칠판을 지금 서버 설정 상태로 즉시 되돌리는 강제 실시간 연동 -->
+        <div class="force-sync-panel" id="forceSyncPanel">
+          <div class="force-sync-head">
+            <div class="force-sync-text">
+              <div class="force-sync-title">모든 전자칠판을 지금 서버 상태로</div>
+              <p class="hint">열려 있는 모든 전자칠판(/front)에서 개별로 바꾼 곡·재생·음량·모드·배경을 지우고, 지금 서버 설정을 즉시 다시 불러오게 해요.</p>
+              <div class="force-sync-meta" id="forceSyncMeta">마지막 강제 연동: 아직 없음</div>
+            </div>
+            <button class="btn primary force-sync-btn" id="forceSyncBtn" type="button">🔄 모든 화면 실시간 강제 연동</button>
+          </div>
+          <div class="force-lock-row">
+            <div class="force-lock-text">
+              <span class="ns-label" id="forceLockLabel">강제 실시간 연동 고정</span>
+              <p class="hint" id="forceLockHint">켜면 모든 전자칠판이 서버 상태에 강제로 고정되어 음악·볼륨·배경을 로컬에서 바꿀 수 없어요 (끄면 기존 허용 설정대로 돌아가요).</p>
+            </div>
+            <button class="toggle-btn" id="forceLockToggle" type="button" aria-pressed="false" aria-labelledby="forceLockLabel forceLockText">
+              <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="forceLockText">해제됨</span>
+            </button>
+          </div>
+        </div>
       </section>
 
       <!-- 4-1. 쪽지 자동 스크롤 -->
@@ -346,7 +367,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script src="../js/common.js?v=20261219b"></script>
-<script src="../js/admin.js?v=20261219b"></script>
+<script src="../js/common.js?v=20261219c"></script>
+<script src="../js/admin.js?v=20261219c"></script>
 </body>
 </html>
