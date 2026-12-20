@@ -215,6 +215,7 @@
       qrCode: { enabled: true },
       frontControls: {
         locked: false, allowBackgroundNext: false, tvLiveSync: false, lowPowerMode: false,
+        fullscreenEmbedBg: false,
         lowPowerOptions: HC.normalizeLowPowerOptions(null),
       },
       clientFeatures: HC.normalizeClientFeatures(null),
@@ -329,6 +330,8 @@
         tvLiveSync: fc.tvLiveSync === true,
         /* 저사양 모드 (4GB RAM 최적화) — 없는 예전 DB 도 false 로 안전하게 호환 */
         lowPowerMode: fc.lowPowerMode === true,
+        /* 전체화면 임베드 배경 모드 — 없는 예전 DB 도 false 로 안전하게 호환 */
+        fullscreenEmbedBg: fc.fullscreenEmbedBg === true,
         /* 저사양 세부 옵션 — 없는 예전 DB 는 기본 저사양 값으로 안전하게 호환 */
         lowPowerOptions: HC.normalizeLowPowerOptions(fc.lowPowerOptions),
       },
@@ -663,7 +666,10 @@
     }, 2600);
   };
 
-  /* ── Web Audio: bubble-pop sound (autoplay locked → no-op) ────────────── */
+  /* ── Web Audio: bubble-pop sound (autoplay locked → no-op) ──────────────
+     AudioContext 는 지연 생성해 하나만 재사용한다 (쪽지마다 새로 만들지 않음 → 4GB RAM TV·PC 에서
+     오디오 장치 누수 방지). 일시정지(suspended) 상태면 한 번만 resume() 을 시도하고, 재개되면
+     같은 컨텍스트로 소리를 낸다. */
   HC.createSoundKit = function () {
     let ctx = null;
     function ensure() {
@@ -674,15 +680,21 @@
       }
       return ctx;
     }
+    function resumeContext(c) {
+      if (c && c.state === 'suspended' && typeof c.resume === 'function') {
+        try {
+          const p = c.resume();
+          if (p && typeof p.catch === 'function') p.catch(function () {});
+          return p;
+        } catch (_) {}
+      }
+      return null;
+    }
     function unlock() {
       const c = ensure();
-      if (c && c.state === 'suspended' && typeof c.resume === 'function') {
-        const p = c.resume();
-        if (p && p.catch) p.catch(function () {});
-      }
+      resumeContext(c);
     }
-    function pop() {
-      const c = ensure();
+    function playPop(c) {
       if (!c || c.state !== 'running') return false;
       try {
         const t0 = c.currentTime;
@@ -716,6 +728,18 @@
       } catch (_) {
         return false;
       }
+    }
+    function pop() {
+      const c = ensure();
+      if (!c) return false;
+      if (c.state === 'running') return playPop(c);
+      if (c.state === 'suspended') {
+        const p = resumeContext(c);
+        if (p && typeof p.then === 'function') {
+          p.then(function () { playPop(c); }).catch(function () {});
+        }
+      }
+      return false;
     }
     return { unlock: unlock, pop: pop, state: function () { return ctx ? ctx.state : 'none'; } };
   };

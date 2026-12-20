@@ -161,6 +161,8 @@
     tvLiveSyncText: $('#tvLiveSyncText'),
     lowPowerModeToggle: $('#lowPowerModeToggle'),
     lowPowerModeText: $('#lowPowerModeText'),
+    fullscreenEmbedBgToggle: $('#fullscreenEmbedBgToggle'),
+    fullscreenEmbedBgText: $('#fullscreenEmbedBgText'),
 
     /* 저사양 모드 세부 옵션 (settings/frontControls/lowPowerOptions) */
     lowPowerOptionsPanel: $('#lowPowerOptionsPanel'),
@@ -1120,6 +1122,13 @@
       els.lowPowerModeToggle.classList.toggle('on', lowPower);
       els.lowPowerModeToggle.setAttribute('aria-pressed', String(lowPower));
       if (els.lowPowerModeText) els.lowPowerModeText.textContent = lowPower ? '켜짐' : '꺼짐';
+    }
+    /* 전체화면 임베드 배경 모드 — ON(오른쪽·초록) = 켜짐 / OFF(왼쪽·회색) = 꺼짐 */
+    const fsEmbedBg = !!(state.settings.frontControls && state.settings.frontControls.fullscreenEmbedBg);
+    if (els.fullscreenEmbedBgToggle) {
+      els.fullscreenEmbedBgToggle.classList.toggle('on', fsEmbedBg);
+      els.fullscreenEmbedBgToggle.setAttribute('aria-pressed', String(fsEmbedBg));
+      if (els.fullscreenEmbedBgText) els.fullscreenEmbedBgText.textContent = fsEmbedBg ? '켜짐' : '꺼짐';
     }
     els.frontLockState.textContent = '음악 ' + (allowMusic ? '허용' : '차단') + ' · 배경 ' + (bgNext ? '허용' : '차단');
     renderLowPowerOptionsSection();
@@ -2465,6 +2474,22 @@
         state.settings.frontControls.lowPowerMode = prev;
         renderFrontLockSection();
         HC.toast('저사양 모드 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* 전체화면 임베드 배경 모드 (settings/frontControls/fullscreenEmbedBg · admin ONLY) — ON=켜짐 / OFF=꺼짐 */
+    if (els.fullscreenEmbedBgToggle) els.fullscreenEmbedBgToggle.addEventListener('click', function () {
+      if (state.role && state.role !== 'admin') return; /* admin ONLY — subadmin/tv 는 토글이 숨겨져 있고 핸들러에서도 차단 */
+      const prev = !!(state.settings.frontControls && state.settings.frontControls.fullscreenEmbedBg);
+      const next = !prev;
+      state.settings.frontControls.fullscreenEmbedBg = next;
+      renderFrontLockSection();
+      state.db.ref('settings/frontControls').update({ fullscreenEmbedBg: next }).then(function () {
+        HC.toast(next ? '전체화면 임베드 배경 모드를 켰어요. /front 에서 재생 중인 YouTube 가 화면 가득 어두운 배경으로 보입니다.' : '전체화면 임베드 배경 모드를 껐어요. /front 가 기본 배경 사진으로 돌아갑니다.', 'ok');
+      }).catch(function (err) {
+        state.settings.frontControls.fullscreenEmbedBg = prev;
+        renderFrontLockSection();
+        HC.toast('전체화면 임베드 배경 모드 저장 실패: ' + friendlyErr(err), 'err');
       });
     });
 

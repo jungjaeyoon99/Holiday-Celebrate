@@ -100,6 +100,7 @@
     assetsSeason: null,
     bgIndex: -1,
     bgToken: 0,
+    bgReleaseTimer: null,
     activeLayer: 'A',
     volume: 70,
     /* 재생 */
@@ -172,6 +173,10 @@
     /* 저사양 모드 (4GB RAM 최적화): settings/frontControls/lowPowerMode + lowPowerOptions */
     lowPowerMode: false,
     lowPowerOptions: HC.normalizeLowPowerOptions(null),
+    /* 전체화면 임베드 배경 모드 (settings/frontControls/fullscreenEmbedBg) */
+    fullscreenEmbedBg: false,
+    fsEmbedActive: false,
+    ytErrored: false, /* onYtError 이후 오류 화면일 때는 전체화면 배경으로 내보내지 않는다 */
     /* 강제 실시간 연동 고정 (settings/sync.forceLocked) */
     forceLocked: false,
     /* 학생·전자칠판 기능 제어 (settings/clientFeatures) */
@@ -314,6 +319,7 @@
     applyServerPlayer(s.player);
     applyForceSyncLock(s.sync && s.sync.forceLocked === true);
     applyLowPowerMode(s.frontControls);
+    applyFullscreenEmbedBg(s.frontControls);
     applyNoteScrollSettings();
     applyQrVisibility();
     applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
@@ -381,9 +387,7 @@
     const paused = frontEmojisPaused();
     state.frontEmojisPaused = paused;
     if (els.frontEmojisPaused) els.frontEmojisPaused.hidden = !paused;
-    if (paused && els.emojiField) {
-      while (els.emojiField.firstElementChild) els.emojiField.firstElementChild.remove();
-    }
+    if (paused && els.emojiField) clearEmojiField();
   }
 
   /* 전자칠판 노래 재생 (frontMusic): false 면 즉시 정지(YouTube·로컬 모두) + 워치독 자동 재개/스킵 억제.
@@ -578,27 +582,70 @@
     });
   }
 
-  /* ── 배경 크로스페이드 ────────────────────────────────────────────────── */
+  /* ── 배경 크로스페이드 ──────────────────────────────────────────────────
+     배경은 .bg-layer 안의 <img class="bg-img"> 로 그린다.
+     · decoding="async" · loading="eager" 는 지금 보여 줄 활성 레이어의 img 에만 설정한다
+       (2.2MB PNG 디코딩으로 메인 스레드가 멈추지 않게 async, 화면에 바로 깔릴 이미지는 eager).
+     · 요청은 전환할 때 한 장씩만 불러오고(14장 일괄 프리로드 없음), 페이드가 끝나면 이전 레이어의
+       img src 를 비워 한 번에 한 장만 메모리에 남긴다 (4GB RAM 교실 PC·TV 대비). */
+  function ensureBgImg(layer) {
+    if (!layer) return null;
+    let img = layer.querySelector('img.bg-img');
+    if (!img) {
+      img = document.createElement('img');
+      img.className = 'bg-img';
+      img.alt = '';
+      img.draggable = false;
+      layer.appendChild(img);
+    }
+    img.decoding = 'async';
+    img.loading = 'eager';
+    return img;
+  }
+
+  function releaseInactiveBgLayer() {
+    const curLayer = state.activeLayer === 'A' ? els.layerA : els.layerB;
+    const oldLayer = curLayer === els.layerA ? els.layerB : els.layerA;
+    if (!oldLayer) return;
+    oldLayer.classList.remove('visible');
+    const oldImg = oldLayer.querySelector('img.bg-img');
+    if (oldImg) {
+      oldImg.onload = null;
+      oldImg.onerror = null;
+      oldImg.removeAttribute('src');
+    }
+  }
+
   function applyBackground(dbIndex, force) {
     const files = state.manifest.files || [];
     if (!files.length) return;
     const idx = HC.mod(Math.max(0, Number(dbIndex) || 0), files.length);
-    if (!force && idx === state.bgIndex) return;
+    const prevIdx = state.bgIndex;
+    if (!force && idx === prevIdx) return;
+    const url = HC.backgroundUrl(state.season, files[idx]);
+    const nextName = state.activeLayer === 'A' ? 'B' : 'A';
+    const nextLayer = nextName === 'A' ? els.layerA : els.layerB;
+    const curLayer = state.activeLayer === 'A' ? els.layerA : els.layerB;
+    /* 이미 활성 레이어가 같은 이미지를 보여 주고 있으면 다시 불러오지 않는다 (불필요한 재디코딩 방지) */
+    const curImg = curLayer && curLayer.querySelector('img.bg-img');
+    if (force && idx === prevIdx && curLayer && curLayer.classList.contains('visible') && curImg && curImg.getAttribute('src') === url) return;
     state.bgIndex = idx;
     updateSyncButton();
-    const url = HC.backgroundUrl(state.season, files[idx]);
     const token = ++state.bgToken;
-    const img = new Image();
+    const img = ensureBgImg(nextLayer);
+    if (!img) return;
     const show = function () {
       if (token !== state.bgToken) return;
-      const nextName = state.activeLayer === 'A' ? 'B' : 'A';
-      const nextLayer = nextName === 'A' ? els.layerA : els.layerB;
-      const curLayer = state.activeLayer === 'A' ? els.layerA : els.layerB;
-      nextLayer.style.backgroundImage = 'url("' + url.replace(/"/g, '%22') + '")';
       void nextLayer.offsetWidth;
       nextLayer.classList.add('visible');
       curLayer.classList.remove('visible');
       state.activeLayer = nextName;
+      /* 전환(1.5s)이 끝난 뒤 이전 레이어의 이미지를 해제해 메모리에서 내린다 */
+      if (state.bgReleaseTimer) { clearTimeout(state.bgReleaseTimer); state.bgReleaseTimer = null; }
+      state.bgReleaseTimer = setTimeout(function () {
+        state.bgReleaseTimer = null;
+        releaseInactiveBgLayer();
+      }, 1700);
     };
     img.onload = show;
     img.onerror = show;
@@ -744,6 +791,7 @@
         else hideUnlockBadge();
       }
     }
+    updateFsEmbedBg();
   }
 
   /* 단일 YouTube 임베드 모드: 한 영상만 계속 재생 (loop 은 state.dbPlayer.embedLoop) */
@@ -788,6 +836,7 @@
       if (state.shouldPlay) scheduleUnlockCheck();
       else hideUnlockBadge();
     }
+    updateFsEmbedBg();
   }
 
   function currentVideoId() {
@@ -802,10 +851,47 @@
 
   /* 저화질 힌트(best-effort) — YouTube 는 화질 강제를 더 이상 보장하지 않으므로 실패해도 조용히 무시.
      영상까지 아예 안 그리는 '오디오 전용' 은 IFrame API 로 불가능해, 최소 크기(200×200)의 숨은 호스트와
-     suggestedQuality 'tiny'(144p) 힌트로 디코딩·대역폭 부담만 낮춘다. */
+     suggestedQuality 'tiny'(144p) 힌트로 디코딩·대역폭 부담만 낮춘다.
+     단, 전체화면 임베드 배경 모드(fullscreenEmbedBg === true)에서는 화면 가득 영상이 보이므로
+     'tiny' 대신 'medium' 을 힌트해 144p 흐릿한 화면이 되지 않게 한다. */
+  function preferredYtQuality() {
+    return state.fullscreenEmbedBg ? 'medium' : 'tiny';
+  }
+
   function requestLowQuality() {
     if (!state.ytReady || !state.ytPlayer || typeof state.ytPlayer.setPlaybackQuality !== 'function') return;
-    try { state.ytPlayer.setPlaybackQuality('tiny'); } catch (_) {}
+    try { state.ytPlayer.setPlaybackQuality(preferredYtQuality()); } catch (_) {}
+  }
+
+  /* ── 전체화면 임베드 배경 모드 (settings/frontControls/fullscreenEmbedBg) ─────────────────
+     켜져 있고 지금 재생 소스가 YouTube 플레이어(로컬 오디오 아님 · frontMusic 일시중지 아님 · 오류 아님 ·
+     영상이 로드된 상태)이면 body.fs-embed-bg 를 붙여 #ytHost 를 화면 가득(100vw × 100vh) 어두운
+     배경으로 깐다. 로딩 중 · 로컬 오디오 · 오류 · frontMusic === false 일시중지에서는 클래스를 빼서
+     기본 배경 사진이 그대로 보이게 한다. */
+  function fsEmbedWanted() {
+    if (!state.fullscreenEmbedBg) return false;
+    if (frontMusicPaused()) return false;
+    if (state.usingLocal) return false;
+    if (state.ytErrored) return false;
+    if (!state.ytReady || !state.ytPlayer) return false;
+    if (state.isEmbed) return !!state.embedVideoId;
+    return !!(state.currentTrack && state.currentTrack.youtubeId);
+  }
+
+  function updateFsEmbedBg() {
+    const on = fsEmbedWanted();
+    if (on === state.fsEmbedActive && document.body.classList.contains('fs-embed-bg') === on) return;
+    state.fsEmbedActive = on;
+    document.body.classList.toggle('fs-embed-bg', on);
+  }
+
+  function applyFullscreenEmbedBg(fc) {
+    const on = !!(fc && fc.fullscreenEmbedBg === true);
+    if (on === state.fullscreenEmbedBg) { updateFsEmbedBg(); return; }
+    state.fullscreenEmbedBg = on;
+    updateFsEmbedBg();
+    /* 켜고 끄는 즉시 화질 힌트도 바꾼다 (tiny ↔ medium) — 영상은 다시 불러오지 않는다 */
+    requestLowQuality();
   }
 
   function loadYtTrack(track, wantPlay, startSeconds) {
@@ -817,9 +903,9 @@
     state.wd = null;
     try {
       /* 곡 전환은 항상 loadVideoById — 자동재생 목록/추천에 맡기지 않음.
-         이어 재생(startSeconds > 0)이면 그 위치부터 불러오고, 화질 힌트(tiny)를 함께 넘긴다. */
+         이어 재생(startSeconds > 0)이면 그 위치부터 불러오고, 화질 힌트(tiny · 전체화면 배경 모드면 medium)를 함께 넘긴다. */
       if (wantPlay) {
-        const loadArg = { videoId: track.youtubeId, startSeconds: start, suggestedQuality: 'tiny' };
+        const loadArg = { videoId: track.youtubeId, startSeconds: start, suggestedQuality: preferredYtQuality() };
         state.ytPlayer.loadVideoById(loadArg);
       } else {
         state.ytPlayer.cueVideoById(track.youtubeId);
@@ -1229,6 +1315,9 @@
     if (state.errorSkipTimer) { clearTimeout(state.errorSkipTimer); state.errorSkipTimer = null; }
     const codeNum = Number(code);
     rememberPlayTime();
+    /* 오류 화면(사용 불가 · 오류 150 등)을 화면 가득 배경으로 보이지 않는다 — 기본 배경 사진으로 되돌림 */
+    state.ytErrored = true;
+    updateFsEmbedBg();
     console.warn('[HC] YouTube error ' + code + ' — ' + (state.playingIndex + 1) + ':',
       state.currentTrack && state.currentTrack.title);
     /* 오프라인 중이면 어떤 오류든 일시적 네트워크 오류로 본다 — 스킵·보고하지 않고 online 을 기다린다 */
@@ -1543,6 +1632,7 @@
     document.body.classList.toggle('is-paused', !playing);
     scheduleCenterVarUpdate();
     updateSyncButton();
+    updateFsEmbedBg();
   }
 
   function applyVolume(v) {
@@ -1776,6 +1866,7 @@
           state.ytReady = true;
           applyYtVolume();
           requestLowQuality();
+          updateFsEmbedBg();
           const pend = state.pendingYt;
           state.pendingYt = null;
           if (pend && pend.track) loadYtTrack(pend.track, pend.play);
@@ -1783,6 +1874,9 @@
         onStateChange: function (ev) {
           const s = ev && typeof ev.data === 'number' ? ev.data : -1;
           state.ytState = s;
+          /* 플레이어가 영상을 정상 로드/재생/버퍼링하면 직전 오류 표시를 해제 */
+          if (s === 1 || s === 3 || s === 5) state.ytErrored = false;
+          updateFsEmbedBg();
           if (!state.usingLocal) rememberPlayTime();
           if (s === 1) { /* PLAYING */
             state.audioUnlocked = true;
@@ -1880,7 +1974,7 @@
       trimColumns();
       if (els.emojiField) {
         const cap = maxFloatEmojis();
-        while (els.emojiField.childElementCount > cap) els.emojiField.firstElementChild.remove();
+        while (els.emojiField.childElementCount > cap) disposeEmojiEl(els.emojiField.firstElementChild);
       }
       updateNoteScrollLoop();
     }
@@ -1934,45 +2028,70 @@
     const st = state.noteScroll;
     if (!st.cols || !st.cols[i] || typeof st.cols[i].pos !== 'number') {
       st.cols = st.cols || [];
-      st.cols[i] = { pos: 0, applied: 0, init: false };
+      st.cols[i] = { pos: 0, applied: 0, init: false, max: 0 };
     }
+    if (typeof st.cols[i].max !== 'number') st.cols[i].max = 0;
     return st.cols[i];
   }
+  /* 캐시된 maxScroll — tickNoteScroll(rAF 루프)은 매 프레임 scrollHeight/clientHeight 를 읽지 않는다.
+     캐시는 쪽지 목록·내용 변경(MutationObserver → updateNoteScrollLoop → refreshNoteOverflow) 과
+     ResizeObserver · resize · fullscreenchange · visibilitychange · 웹폰트 로드 때만 다시 잰다. */
+  function cachedNoteMax(i) {
+    return noteColState(i).max || 0;
+  }
+  function noteColIndex(col) {
+    return col === els.notesLeft ? 0 : col === els.notesRight ? 1 : -1;
+  }
   /* DOM 의 실제 scrollTop → 소수 누적기로 동기화 (사용자 스크롤·드래그·리사이즈 때만) */
-  function syncNoteColPos(i) {
+  function syncNoteColPos(i, maxOpt) {
     const col = noteCols()[i];
     if (!col) return null;
     const cs = noteColState(i);
-    const max = noteMax(col);
+    const max = (typeof maxOpt === 'number') ? maxOpt : noteMax(col);
+    cs.max = max;
     cs.pos = HC.clamp(Number(col.scrollTop) || 0, 0, max);
     cs.applied = Math.round(cs.pos);
     cs.init = true;
     return cs;
   }
 
-  /* 스크롤 위치에 따라 위·아래 페이드 마스크 클래스를 갱신 */
-  function updateNoteFades(col, posOpt) {
+  /* 스크롤 위치에 따라 위·아래 페이드 마스크 클래스를 갱신 (이미 같은 클래스면 DOM 에 쓰지 않음) */
+  function updateNoteFades(col, posOpt, maxOpt) {
     if (!col) return;
-    const max = noteMax(col);
+    const idx = noteColIndex(col);
+    const cs = idx >= 0 ? noteColState(idx) : null;
+    const max = (typeof maxOpt === 'number') ? maxOpt : (cs ? cachedNoteMax(idx) : noteMax(col));
     if (max <= NOTE_SCROLL_MIN_OVERFLOW) {
-      col.classList.remove('has-top-fade', 'has-bottom-fade');
+      if (!cs || cs.fadeTop !== false) { if (cs) cs.fadeTop = false; if (col.classList.contains('has-top-fade')) col.classList.remove('has-top-fade'); }
+      if (!cs || cs.fadeBottom !== false) { if (cs) cs.fadeBottom = false; if (col.classList.contains('has-bottom-fade')) col.classList.remove('has-bottom-fade'); }
       return;
     }
     const top = (typeof posOpt === 'number') ? posOpt : (Number(col.scrollTop) || 0);
-    col.classList.toggle('has-top-fade', top > 4);
-    col.classList.toggle('has-bottom-fade', top < max - 4);
+    const wantTop = top > 4;
+    const wantBottom = top < max - 4;
+    if (!cs || cs.fadeTop !== wantTop) {
+      if (cs) cs.fadeTop = wantTop;
+      if (col.classList.contains('has-top-fade') !== wantTop) col.classList.toggle('has-top-fade', wantTop);
+    }
+    if (!cs || cs.fadeBottom !== wantBottom) {
+      if (cs) cs.fadeBottom = wantBottom;
+      if (col.classList.contains('has-bottom-fade') !== wantBottom) col.classList.toggle('has-bottom-fade', wantBottom);
+    }
   }
 
-  /* 스크롤 가능한 열에만 페이드 마스크를 켜고, 넘치는 열이 있는지 돌려준다 */
+  /* 스크롤 가능한 열에만 페이드 마스크를 켜고, 넘치는 열이 있는지 돌려준다.
+     여기서 열당 한 번씩 layout 을 읽어 maxScroll 캐시를 최신으로 맞춘다. */
   function refreshNoteOverflow() {
     let overflow = false;
     noteCols().forEach(function (col, i) {
       if (!col) return;
-      const has = noteMax(col) > NOTE_SCROLL_MIN_OVERFLOW;
+      const max = noteMax(col);
+      noteColState(i).max = max;
+      const has = max > NOTE_SCROLL_MIN_OVERFLOW;
       if (has) overflow = true;
-      col.classList.toggle('is-scrollable', has);
+      if (col.classList.contains('is-scrollable') !== has) col.classList.toggle('is-scrollable', has);
       const cs = noteColState(i);
-      updateNoteFades(col, cs.init ? cs.pos : undefined);
+      updateNoteFades(col, cs.init ? cs.pos : undefined, max);
     });
     return overflow;
   }
@@ -2017,8 +2136,9 @@
     const ns = state.settings.notesScroll || { autoScroll: false, speed: HC.NOTE_SCROLL_SPEED_DEFAULT };
     if (!ns.autoScroll || frontNotesPaused()) { st.lastTs = 0; return; }
     const cols = noteCols();
+    /* 매 프레임 layout 을 강제하지 않는다 — 캐시된 maxScroll 만 사용 */
     let overflow = false;
-    for (let i = 0; i < cols.length; i++) { if (noteMax(cols[i]) > NOTE_SCROLL_MIN_OVERFLOW) { overflow = true; break; } }
+    for (let i = 0; i < cols.length; i++) { if (cachedNoteMax(i) > NOTE_SCROLL_MIN_OVERFLOW) { overflow = true; break; } }
     if (!overflow) { st.lastTs = 0; return; }
     const now = (typeof ts === 'number') ? ts : perfNow();
     if (!st.lastTs) { st.lastTs = now; return; }
@@ -2036,7 +2156,7 @@
     for (let i = 0; i < cols.length; i++) {
       const col = cols[i];
       if (!col) continue;
-      const max = noteMax(col);
+      const max = cachedNoteMax(i);
       const cs = noteColState(i);
       if (!cs.init) {
         cs.pos = HC.clamp(Number(col.scrollTop) || 0, 0, max);
@@ -2045,7 +2165,7 @@
       }
       if (max <= NOTE_SCROLL_MIN_OVERFLOW) {
         cs.pos = HC.clamp(cs.pos, 0, max);
-        updateNoteFades(col, cs.pos);
+        updateNoteFades(col, cs.pos, max);
         continue;
       }
       anyScrollable = true;
@@ -2056,7 +2176,7 @@
         col.scrollTop = writeVal;
         cs.applied = writeVal;
       }
-      updateNoteFades(col, cs.pos);
+      updateNoteFades(col, cs.pos, max);
       const done = st.dir > 0 ? cs.pos >= max - NOTE_SCROLL_EDGE : cs.pos <= NOTE_SCROLL_EDGE;
       if (!done) atEnd = false;
     }
@@ -2065,13 +2185,13 @@
       for (let i = 0; i < cols.length; i++) {
         const col = cols[i];
         if (!col) continue;
-        const max = noteMax(col);
+        const max = cachedNoteMax(i);
         if (max <= NOTE_SCROLL_MIN_OVERFLOW) continue;
         const cs = noteColState(i);
         cs.pos = st.dir > 0 ? max : 0;
         cs.applied = Math.round(cs.pos);
         col.scrollTop = cs.applied;
-        updateNoteFades(col, cs.pos);
+        updateNoteFades(col, cs.pos, max);
       }
       st.dir = st.dir > 0 ? -1 : 1;
       st.pauseUntil = now + TIMING.scrollPauseMs;
@@ -2085,9 +2205,10 @@
     noteCols().forEach(function (col, i) {
       if (!col) return;
       const max = noteMax(col);
+      noteColState(i).max = max;
       if (Number(col.scrollTop) > max) col.scrollTop = max;
-      syncNoteColPos(i);
-      updateNoteFades(col, noteColState(i).pos);
+      syncNoteColPos(i, max);
+      updateNoteFades(col, noteColState(i).pos, max);
     });
     refreshNoteOverflow();
     /* 전체화면 전환·리사이즈 중 브라우저가 rAF 예약을 끊었을 수 있으므로 루프를 다시 시작 */
@@ -2121,7 +2242,7 @@
       /* scroll: 우리가 쓴 정수 위치와 다르거나(사용자 휠·터치·스크롤바) 사용자 조작 중일 때만 누적기를 DOM 에 맞춤 */
       col.addEventListener('scroll', function () {
         const cs = noteColState(i);
-        const max = noteMax(col);
+        const max = cachedNoteMax(i);
         const top = Number(col.scrollTop) || 0;
         const userScrolling = st.touchActive || st.dragging || perfNow() < st.userUntil || Math.abs(top - cs.applied) > 2;
         if (userScrolling) {
@@ -2130,14 +2251,14 @@
           cs.init = true;
           if (st.touchActive) markNoteUserInteract();
         }
-        updateNoteFades(col, cs.pos);
+        updateNoteFades(col, cs.pos, max);
       }, { passive: true });
 
       /* 마우스·펜 드래그 (전자칠판 터치스크린 포함): 잡은 채로 위아래로 밀어 스크롤 */
       col.addEventListener('pointerdown', function (ev) {
         if (ev.pointerType === 'touch') { markNoteUserInteract(); return; }
         if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-        if (noteMax(col) <= NOTE_SCROLL_MIN_OVERFLOW) return;
+        if (cachedNoteMax(i) <= NOTE_SCROLL_MIN_OVERFLOW) return;
         const cs = syncNoteColPos(i) || noteColState(i);
         st.dragging = true;
         st.dragCol = col;
@@ -2154,11 +2275,12 @@
         if (!st.dragging || st.dragCol !== col || ev.pointerId !== st.dragPointer) return;
         const dy = ev.clientY - st.dragStartY;
         const cs = noteColState(i);
-        cs.pos = HC.clamp(st.dragStartPos - dy, 0, noteMax(col));
+        const max = cachedNoteMax(i);
+        cs.pos = HC.clamp(st.dragStartPos - dy, 0, max);
         cs.applied = Math.round(cs.pos);
         cs.init = true;
         col.scrollTop = cs.applied;
-        updateNoteFades(col, cs.pos);
+        updateNoteFades(col, cs.pos, max);
         ev.preventDefault();
       });
 
@@ -2199,11 +2321,11 @@
         state.noteScroll.resizeObserver = ro;
       } catch (_) {}
     }
-    /* 새 쪽지 말풍선이 추가/삭제되면 오버플로를 다시 보고 루프를 (재)시작 */
+    /* 새 쪽지 추가/삭제·내용 변경(편집)으로 높이가 바뀌면 오버플로 캐시를 다시 재고 루프를 (재)시작 */
     if (typeof MutationObserver === 'function') {
       try {
         const mo = new MutationObserver(function () { updateNoteScrollLoop(); });
-        noteCols().forEach(function (col) { if (col) mo.observe(col, { childList: true }); });
+        noteCols().forEach(function (col) { if (col) mo.observe(col, { childList: true, characterData: true, subtree: true }); });
         state.noteScroll.mutationObserver = mo;
       } catch (_) {}
     }
@@ -2322,6 +2444,16 @@
     setTimeout(function () { el.remove(); updateNoteScrollLoop(); }, 340);
   }
 
+  /* 장시간 켜 둔 교실 스마트보드에서도 쪽지 캐시가 무한히 쌓이지 않게 최근 200개만 유지 */
+  const MAX_NOTES_MEMO = 200;
+  function rememberNote(key, note) {
+    state.notesMap.set(key, note);
+    if (state.notesMap.size > MAX_NOTES_MEMO) {
+      const oldest = state.notesMap.keys().next().value;
+      state.notesMap.delete(oldest);
+    }
+  }
+
   function bindSeasonListeners(season) {
     state.seasonQueries.forEach(function (q) { try { q.off(); } catch (_) {} });
     state.seasonQueries = [];
@@ -2341,7 +2473,7 @@
         state.initialNoteIds.add(ch.key);
         const v = ch.val();
         if (v && typeof v === 'object') {
-          state.notesMap.set(ch.key, v);
+          rememberNote(ch.key, v);
           list.push({ id: ch.key, note: v });
         }
       });
@@ -2358,10 +2490,10 @@
       if (state.season !== season) return;
       const note = snap.val();
       if (!note || typeof note !== 'object') return;
-      state.notesMap.set(snap.key, note);
-      const known = state.initialNoteIds.has(snap.key);
-      state.initialNoteIds.add(snap.key);
-      if (known || note.deleted === true) return;
+      rememberNote(snap.key, note);
+      /* 초기 로드 쪽지는 이미 말풍선을 그렸으니 팝 사운드 없이 한 번만 무시하고 Set 에서 지운다 (Set 무한 증가 방지) */
+      if (state.initialNoteIds.has(snap.key)) { state.initialNoteIds.delete(snap.key); return; }
+      if (note.deleted === true) return;
       if (!state.notesReady) return;
       addBubble(snap.key, note, true);
       if (!frontNotesPaused()) state.sound.pop();
@@ -2370,7 +2502,7 @@
       if (state.season !== season) return;
       const note = snap.val();
       if (!note || typeof note !== 'object') return;
-      state.notesMap.set(snap.key, note);
+      rememberNote(snap.key, note);
       if (note.deleted === true) removeBubble(snap.key);
       else if (state.noteEls.has(snap.key)) updateBubble(snap.key, note);
       else addBubble(snap.key, note, false);
@@ -2399,19 +2531,32 @@
   }
 
   /* ── 떠오르는 이모지 ──────────────────────────────────────────────────── */
+  /* 노드를 확실히 제거하고 예약된 안전 타이머·애니메이션 핸들도 정리 */
+  function disposeEmojiEl(el) {
+    if (!el) return;
+    if (typeof el.__hcCleanup === 'function') el.__hcCleanup();
+    else el.remove();
+  }
+  function clearEmojiField() {
+    const field = els.emojiField;
+    if (!field) return;
+    while (field.firstElementChild) disposeEmojiEl(field.firstElementChild);
+  }
+
   function spawnEmoji(emoji) {
     if (typeof emoji !== 'string' || !emoji) return;
     const field = els.emojiField;
+    if (!field) return;
     if (frontEmojisPaused()) { /* 관리자가 전자칠판 이모지 표시를 일시중지 — 새 이모지 금지 + 진행 중 모두 제거 */
-      if (field) while (field.firstElementChild) field.firstElementChild.remove();
+      clearEmojiField();
       return;
     }
     const cap = maxFloatEmojis();
     if (cap <= 0) { /* 저사양 옵션 maxEmojis 0 = 떠오르는 이모지 숨김 */
-      while (field.firstElementChild) field.firstElementChild.remove();
+      clearEmojiField();
       return;
     }
-    while (field.childElementCount >= cap) field.firstElementChild.remove();
+    while (field.childElementCount >= cap) disposeEmojiEl(field.firstElementChild);
 
     const el = document.createElement('span');
     el.className = 'float-emoji';
@@ -2427,21 +2572,38 @@
     el.style.fontSize = size.toFixed(0) + 'px';
     field.appendChild(el);
 
-    let anim = null;
+    /* 애니메이션이 끝나면(animationend · Web Animations finish/cancel) 즉시 제거하고,
+       어떤 이유로 이벤트가 오지 않아도 안전 타임아웃이 확실히 제거한다 →
+       시간이 흘러도 유령 노드가 쌓이지 않는다 (장시간 켜 둔 교실 스마트보드). */
+    let cleaned = false;
+    let safetyTimer = null;
+    const cleanup = function () {
+      if (cleaned) return;
+      cleaned = true;
+      if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
+      el.remove();
+    };
+    el.__hcCleanup = cleanup;
+    safetyTimer = setTimeout(cleanup, dur + 700);
+    el.addEventListener('animationend', cleanup, { once: true });
+
     if (typeof el.animate === 'function') {
-      anim = el.animate([
-        { transform: 'translate3d(0, 0, 0) rotate(0deg) scale(0.7)', opacity: 0 },
-        { transform: 'translate3d(' + (sway * 0.35) + 'px, ' + (-rise * 0.16) + 'px, 0) rotate(' + (rot * 0.3) + 'deg) scale(1)', opacity: 1, offset: 0.12 },
-        { transform: 'translate3d(' + (-sway * 0.5) + 'px, ' + (-rise * 0.45) + 'px, 0) rotate(' + (-rot * 0.4) + 'deg) scale(1)', opacity: 1, offset: 0.45 },
-        { transform: 'translate3d(' + (sway * 0.6) + 'px, ' + (-rise * 0.75) + 'px, 0) rotate(' + (rot * 0.6) + 'deg) scale(1)', opacity: 1, offset: 0.75 },
-        { transform: 'translate3d(' + (sway * 0.1) + 'px, ' + (-rise) + 'px, 0) rotate(' + rot + 'deg) scale(0.92)', opacity: 0 },
-      ], { duration: dur, easing: 'linear' });
-    }
-    const cleanup = function () { el.remove(); };
-    if (anim && anim.finished && typeof anim.finished.then === 'function') {
-      anim.finished.then(cleanup).catch(cleanup);
-    } else {
-      setTimeout(cleanup, dur + 100);
+      try {
+        const anim = el.animate([
+          { transform: 'translate3d(0, 0, 0) rotate(0deg) scale(0.7)', opacity: 0 },
+          { transform: 'translate3d(' + (sway * 0.35) + 'px, ' + (-rise * 0.16) + 'px, 0) rotate(' + (rot * 0.3) + 'deg) scale(1)', opacity: 1, offset: 0.12 },
+          { transform: 'translate3d(' + (-sway * 0.5) + 'px, ' + (-rise * 0.45) + 'px, 0) rotate(' + (-rot * 0.4) + 'deg) scale(1)', opacity: 1, offset: 0.45 },
+          { transform: 'translate3d(' + (sway * 0.6) + 'px, ' + (-rise * 0.75) + 'px, 0) rotate(' + (rot * 0.6) + 'deg) scale(1)', opacity: 1, offset: 0.75 },
+          { transform: 'translate3d(' + (sway * 0.1) + 'px, ' + (-rise) + 'px, 0) rotate(' + rot + 'deg) scale(0.92)', opacity: 0 },
+        ], { duration: dur, easing: 'linear' });
+        if (anim) {
+          anim.onfinish = cleanup;
+          anim.oncancel = cleanup;
+          if (anim.finished && typeof anim.finished.then === 'function') {
+            anim.finished.then(cleanup).catch(cleanup);
+          }
+        }
+      } catch (_) {}
     }
   }
 

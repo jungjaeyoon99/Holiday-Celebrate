@@ -118,6 +118,9 @@
         "lowPowerMode": {
           ".validate": "newData.isBoolean()"
         },
+        "fullscreenEmbedBg": {
+          ".validate": "newData.isBoolean()"
+        },
         "lowPowerOptions": {
           "disableBlur": {
             ".validate": "newData.isBoolean()"
