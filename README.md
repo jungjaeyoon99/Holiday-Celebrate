@@ -373,7 +373,7 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
 - 2026-12-20 라운드 5 (`backup-before-remove-track27-20261220` = `83a7464` 이후 · `?v=20261220b`):
   - **구 27번 곡 제거**: `christmas/song/list.txt` 에서 `Jamie Cullum - Turn On The Lights`(`EpaS5Us6u6s`) 삭제 후 남은 **51곡을 01~51 로 재번호** (Mel And Kim 이 새 #27, Four Year Strong 이 #51) · 관리자 UI `list.txt · 51곡`·`n / 51`·드롭다운 51곡 · README·주석의 곡 수/wrap 안내 모두 51곡 기준으로 갱신
   - **규칙 wrap `51 → 50`**: `settings/player` `.write` 의 자동 넘김 branch(`< 50` 에서 +1 · `>= 50` 에서 0)와 tv branch(`lastAdvanceBy:'tv'` · 같은 곡/±1/0↔50 만, `trackIndex <= 50` 상한 추가) · 나머지 `83a7464` RBAC 규칙(admin·subadmin·tv·`playerErrorReports`·`settings/sync`·append-only)은 그대로 유지
-  - **검증**: `scratch/hc-test/check_rules.js` **1615개 통과** (wrap 50→0 · 49→50 · 50→51 거부 · tv 50→51 거부 등 추가) · `scratch/hc-test/run_ui_tests.py` **746개 통과** (콘솔 오류 0) · `node --check` 전체 JS · JSON 검증 통과
+  - **검증**: `scratch/hc-test/check_rules.js` **1615개 통과** (wrap 50→0 · 49→50 · 50→51 거부 · tv 50→51 거부 등 추가) · `scratch/hc-test/run_ui_tests.py` **750개 통과** (콘솔 오류 0 · 51곡 목록·50→0 자동 넘김 wrap 포함) · `node --check` 전체 JS · JSON 검증 통과
   - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 tv/subadmin 역할 규칙과 함께 `51 → 50` wrap 이 적용됩니다.
 
 ---
