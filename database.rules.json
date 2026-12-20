@@ -129,13 +129,13 @@
             ".validate": "newData.isBoolean()"
           },
           "maxNotes": {
-            ".validate": "newData.isNumber() && newData.val() >= 4 && newData.val() <= 60 && newData.val() % 1 === 0"
+            ".validate": "newData.isNumber() && (newData.val() === -1 || (newData.val() >= 4 && newData.val() <= 60 && newData.val() % 1 === 0))"
           },
           "maxEmojis": {
-            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 48 && newData.val() % 1 === 0"
+            ".validate": "newData.isNumber() && (newData.val() === -1 || (newData.val() >= 0 && newData.val() <= 48 && newData.val() % 1 === 0))"
           },
           "scrollFps": {
-            ".validate": "newData.isNumber() && newData.val() >= 10 && newData.val() <= 60 && newData.val() % 1 === 0"
+            ".validate": "newData.isNumber() && (newData.val() === -1 || (newData.val() >= 10 && newData.val() <= 60 && newData.val() % 1 === 0))"
           },
           "$other": {
             ".validate": false

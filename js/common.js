@@ -34,6 +34,8 @@
   HC.NOTE_SCROLL_SPEED_MIN = 5;
   HC.NOTE_SCROLL_SPEED_MAX = 120;
   HC.NOTE_SCROLL_SPEED_DEFAULT = 28;
+  /* 저사양 세부 옵션 "제한 없음" 센티널 — maxNotes·maxEmojis·scrollFps 모두 -1 = 제한 없음 (0 은 이모지 숨김으로 유지) */
+  HC.LOW_POWER_UNLIMITED = -1;
   /* 저사양 모드 세부 옵션 (settings/frontControls/lowPowerOptions) — database.rules.json 검증 범위와 동일 */
   HC.LOW_POWER_LIMITS = Object.freeze({
     maxNotes: Object.freeze({ min: 4, max: 60, def: 24 }),
@@ -206,6 +208,8 @@
       if (v === null || v === undefined || v === '' || typeof v === 'boolean') return lim.def;
       const n = Number(v);
       if (!Number.isFinite(n)) return lim.def;
+      /* 제한 없음(-1)은 최소값으로 clamp 하지 않고 그대로 보존 */
+      if (n === HC.LOW_POWER_UNLIMITED) return HC.LOW_POWER_UNLIMITED;
       return Math.round(HC.clamp(n, lim.min, lim.max));
     }
     return {

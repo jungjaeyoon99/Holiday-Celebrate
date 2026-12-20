@@ -444,7 +444,16 @@ body.admin-page {
 .lp-slider-field { min-width: 0; }
 .lp-slider-field > span { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .lp-slider-field > span b { margin-left: auto; font-size: 13px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-slider-field > span b.is-unlimited { color: var(--muted); }
 .lp-slider-field > span small { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.lp-slider-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lp-slider-row .vol-slider { flex: 1 1 auto; min-width: 0; }
+.lp-slider-row .vol-slider:disabled { opacity: 0.36; filter: grayscale(0.7); cursor: not-allowed; }
+.lp-slider-row .vol-slider:disabled::-webkit-slider-thumb { cursor: not-allowed; border-color: var(--muted); box-shadow: none; }
+.lp-slider-field.is-unlimited .speed-scale { opacity: 0.45; }
+/* 숫자 제한 ON/OFF 미니 토글 — 다른 toggle-btn 과 같은 모양·방향(켜짐=오른쪽·초록)의 축소판 */
+.toggle-btn.lp-limit-toggle { flex: none; padding: 4px 10px 4px 4px; gap: 7px; font-size: 11.5px; }
+.toggle-btn.lp-limit-toggle .toggle-text { min-width: 42px; }
 .lp-preset-row { display: flex; gap: 8px; flex-wrap: wrap; }
 @media (max-width: 760px) {
   .lp-toggle-grid, .lp-slider-grid { grid-template-columns: 1fr; }

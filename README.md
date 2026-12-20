@@ -191,7 +191,7 @@
      - 두 토글 모두 **전자칠판에서만 로컬로** 동작하며 서버 `settings/player`·`settings/background` 는 바뀌지 않음. 안내 문구: “허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.” (둘 다 실시간 동기화 + 토스트 피드백, 서로 독립적으로 동작)
      - **🔄 모든 화면 실시간 강제 연동** — 같은 카드 안 큰 빨간 버튼으로, 누르면 `settings/sync` 에 `{ seq: 기존+1, updatedAt: ServerValue.TIMESTAMP, forceLocked: 현재값 }` 를 저장해 열려 있는 모든 `/front` 를 즉시 서버 상태로 되돌림. 카드에 `마지막 강제 연동: 날짜 (방금 전) · 신호 #n` 표시, 토스트 `모든 전자칠판에 강제 실시간 연동 신호를 보냈어요.`
      - **⚡ 저사양 모드 (4GB RAM · TV 최적화)** — 같은 카드 안 admin 전용 토글(ON `켜짐` 오른쪽·초록 / OFF `꺼짐` 왼쪽·회색) → `settings/frontControls.lowPowerMode = true/false` 저장 (`subadmin`·`tv` 에게는 숨김 · 규칙도 admin 전용). 켜면 `/front` 의 무거운 blur·그림자·애니메이션을 끄고 동시 이모지·쪽지 수를 줄여 4GB RAM 교실 PC·TV에서도 부드럽게 동작합니다
-       - **세부 옵션 패널 `#lowPowerOptionsPanel`** (admin only · `lowPowerMode` ON 일 때만 펼침, OFF 면 접힘 · `settings/frontControls/lowPowerOptions` 저장) — 토글 3개(**배경 흐림 (blur)** · **그림자 (shadow)** · **애니메이션**, ON `켜짐`=효과 켜기 / OFF `꺼짐`=효과 끄기 → `disableBlur`/`disableShadows`/`disableAnimations` 에 반대로 매핑) · 슬라이더 3개(**최대 쪽지 수** 4~60개 기본 24 · **최대 동시 이모지** 0~48개 기본 6, 0 = 숨김 · **자동 스크롤 FPS** 10~60 기본 30) + 실시간 값 배지 · 프리셋 2개(**기본 저사양** 24/6/30 · **극저사양 (TV)** 12/0/15, 셋 다 효과 끔) · 저장 토스트 + 실패 시 롤백
+       - **세부 옵션 패널 `#lowPowerOptionsPanel`** (admin only · `lowPowerMode` ON 일 때만 펼침, OFF 면 접힘 · `settings/frontControls/lowPowerOptions` 저장) — 토글 3개(**배경 흐림 (blur)** · **그림자 (shadow)** · **애니메이션**, ON `켜짐`=효과 켜기 / OFF `꺼짐`=효과 끄기 → `disableBlur`/`disableShadows`/`disableAnimations` 에 반대로 매핑) · 슬라이더 3개(**최대 쪽지 수** 4~60개 기본 24 · **최대 동시 이모지** 0~48개 기본 6, 0 = 숨김 · **자동 스크롤 FPS** 10~60 기본 30) + 실시간 값 배지 + 슬라이더 옆 미니 **제한** 토글 3개(`#lpMaxNotesUnlimited` · `#lpMaxEmojisUnlimited` · `#lpScrollFpsUnlimited`, ON `제한 켜짐` 오른쪽·초록 / OFF `제한 없음` 왼쪽·회색 → `-1` 저장 · 슬라이더 비활성·마지막 숫자 값 기억·배지 `제한 없음` · 요약 칩 `쪽지/이모지/FPS 제한 없음`) · 프리셋 2개(**기본 저사양** 24/6/30 · **극저사양 (TV)** 12/0/15, 셋 다 효과 끔 · 제한 토글 모두 ON 복원) · 저장 토스트 + 실패 시 롤백
      - **🔒 강제 실시간 연동 고정** — 같은 패널 안 토글(ON `고정됨` 오른쪽·초록 / OFF `해제됨` 왼쪽·회색). 켜면 `settings/sync` 에 `{ forceLocked: true, seq: 기존+1, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 모든 `/front` 를 즉시 서버 상태로 강제 고정(곡·재생·음량·모드·배경 로컬 변경 불가, 독·다음 배경·실시간 연동 버튼 숨김). 끄면 `{ forceLocked: false, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 기존 `frontControls` 허용 설정대로 복귀. 안내 문구: “켜면 모든 전자칠판이 서버 상태에 강제로 고정되어 음악·볼륨·배경을 로컬에서 바꿀 수 없어요 (끄면 기존 허용 설정대로 돌아가요).”
   - **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
   - **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
@@ -199,7 +199,7 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220f` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220g` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 - **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
 
 | 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
@@ -400,6 +400,11 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - `js/front.js`: `lowPowerMode` true 일 때 `lowPowerOptions` 로 `lp-no-*` 클래스·`maxNotes`·`maxEmojis`(0=숨김)·`scrollFps`(`1000/scrollFps` ms 프레임 간격) 즉시 반영, `false` 면 클래스 제거 + 기본 상한(60·48)·60fps 복원
   - **검증**: `scratch/hc-test/check_rules.js` **2052개 통과** (lowPowerOptions 107개 추가: 구조 · admin 작성/범위 경계 maxNotes 3/4/60/61 · maxEmojis -1/0/48/49 · scrollFps 9/10/60/61 · 정수/타입 거부 · `$other` · 레거시 호환 · subadmin/tv/user/guest 거부 · static AST 오류 0 · escalation 0) · `scratch/hc-test/run_ui_tests.py` **974개 통과** (신규 55개: 개별 blur/shadow/anim 독립 반영 · maxNotes 24→8→30 · maxEmojis 6→0→12 · scrollFps 10/30/60 cadence · 프리셋 2개 · 롤백 · `subadmin` 패널 숨김 · `lowPowerMode:false` 기본 모습·기본 상한 회귀 0 · 콘솔 오류 0) · 리뷰 스크린샷 `downloads/hc-preview-admin-lowpower-detail.png` · `downloads/hc-preview-front-lowpower-detail.png` · `node --check` 전체 JS · JSON 검증 통과
   - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 `lowPowerOptions` 저장이 허용됩니다(게시 전에는 세부 옵션 저장이 규칙에서 거절되며 UI 는 rollback).
+- 2026-12-20 라운드 9 (`backup-before-lowpower-unlimited-20261220` = `54c5a97` 이후 · `?v=20261220g`):
+  - **저사양 세부 옵션 `제한 없음` 토글 추가**: `maxNotes`/`maxEmojis`/`scrollFps` 모두 **`-1` = 제한 없음** 센티널 허용 (규칙: `isNumber() && (val === -1 || 기존 범위 && % 1 === 0)`, `0` 은 이모지 숨김으로 유지) · admin 패널 슬라이더 옆 미니 **제한** ON/OFF 토글(ON `제한 켜짐` 오른쪽·초록 / OFF `제한 없음` 왼쪽·회색) → OFF 면 `-1` 저장 · 슬라이더 비활성+마지막 숫자 값 기억·재켜면 복원 · 배지 `제한 없음` · 요약 칩 `쪽지 제한 없음`/`이모지 제한 없음`/`FPS 제한 없음` · 프리셋 2개는 제한 3종 모두 ON 으로 복원
+  - `js/common.js`: `HC.LOW_POWER_UNLIMITED = -1` · `HC.normalizeLowPowerOptions()` 가 `-1` 을 최소값으로 clamp 하지 않고 보존 · `/front`: `maxNotes -1` = 저사양·기본 60 상한 모두 넘겨 활성 쪽지 전부 표시 · `maxEmojis -1` = 저사양 상한 없이 기본 48 상한(숨김 안 함, `0` 은 숨김 유지) · `scrollFps -1` = 프레임 스로틀 없음(매 `requestAnimationFrame`, 기본과 동일) · `lowPowerMode false` 는 기존과 100% 동일
+  - **검증**: `scratch/hc-test/check_rules.js` **2099개 통과** (신규 47개: admin `-1` 허용 3필드 · `-2`/`1`/`2`/`3`/`61`/`49`/float 거부 · subadmin/tv/user/guest 거부 · static AST 오류 0 · escalation 0) · `scratch/hc-test/run_ui_tests.py` **1013개 통과** (신규 39개: 제한 토글 ON/OFF 저장·복원·요약·프리셋·롤백/모바일 · `/front` `-1` 동작 3종 · `maxEmojis 0` 숨김 유지 · `lowPowerMode false` 기본 회귀 0 · 콘솔 오류 0) · 리뷰 스크린샷 `downloads/hc-preview-admin-lowpower-unlimited.png` · `node --check` 전체 JS · JSON 검증 통과
+  - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 `-1` 제한 없음 저장이 허용됩니다(게시 전에는 `제한 없음` 토글이 규칙에서 거절되며 UI 는 rollback).
 
 ---
 

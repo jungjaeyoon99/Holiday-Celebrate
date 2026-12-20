@@ -1677,15 +1677,23 @@
   }
 
   function maxActiveNotes() {
-    return state.lowPowerMode ? state.lowPowerOptions.maxNotes : MAX_ACTIVE_NOTES;
+    if (!state.lowPowerMode) return MAX_ACTIVE_NOTES;
+    /* 제한 없음(-1) = 상한 없음 → 읽어온 활성 쪽지 전부 표시 (저사양·기본 60 상한 모두 넘김) */
+    const n = state.lowPowerOptions.maxNotes;
+    return n === HC.LOW_POWER_UNLIMITED ? Infinity : n;
   }
   function maxFloatEmojis() {
-    return state.lowPowerMode ? state.lowPowerOptions.maxEmojis : MAX_FLOAT_EMOJIS;
+    if (!state.lowPowerMode) return MAX_FLOAT_EMOJIS;
+    /* 제한 없음(-1) = 저사양 상한 없음 → 기본 상한(48)과 동일 (0 = 숨김은 그대로) */
+    const n = state.lowPowerOptions.maxEmojis;
+    return n === HC.LOW_POWER_UNLIMITED ? MAX_FLOAT_EMOJIS : n;
   }
   function lowPowerScrollFrameMs() {
-    /* 저사양 모드 자동 스크롤 프레임 간격 — scrollFps(10~60) → 1000/fps ms */
+    /* 저사양 모드 자동 스크롤 프레임 간격 — scrollFps(10~60) → 1000/fps ms · 제한 없음(-1) = 0(매 프레임 = 기본과 동일) */
     const lim = HC.LOW_POWER_LIMITS.scrollFps;
-    const fps = HC.clamp(Number(state.lowPowerOptions && state.lowPowerOptions.scrollFps) || lim.def, lim.min, lim.max);
+    const raw = Number(state.lowPowerOptions && state.lowPowerOptions.scrollFps);
+    if (raw === HC.LOW_POWER_UNLIMITED) return 0;
+    const fps = HC.clamp(raw || lim.def, lim.min, lim.max);
     return 1000 / fps;
   }
 
@@ -2176,7 +2184,9 @@
         }
       });
       list.sort(function (a, b) { return (a.note.createdAt || 0) - (b.note.createdAt || 0); });
-      const active = list.filter(function (x) { return x.note.deleted !== true; }).slice(-maxActiveNotes());
+      const cap = maxActiveNotes();
+      const activeAll = list.filter(function (x) { return x.note.deleted !== true; });
+      const active = Number.isFinite(cap) ? activeAll.slice(-cap) : activeAll;
       active.forEach(function (x) { addBubble(x.id, x.note, false); });
       state.notesReady = true;
       updateNoteScrollLoop();

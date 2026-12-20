@@ -173,10 +173,16 @@
     lpAnimText: $('#lpAnimText'),
     lpMaxNotes: $('#lpMaxNotes'),
     lpMaxNotesOut: $('#lpMaxNotesOut'),
+    lpMaxNotesUnlimited: $('#lpMaxNotesUnlimited'),
+    lpMaxNotesUnlimitedText: $('#lpMaxNotesUnlimitedText'),
     lpMaxEmojis: $('#lpMaxEmojis'),
     lpMaxEmojisOut: $('#lpMaxEmojisOut'),
+    lpMaxEmojisUnlimited: $('#lpMaxEmojisUnlimited'),
+    lpMaxEmojisUnlimitedText: $('#lpMaxEmojisUnlimitedText'),
     lpScrollFps: $('#lpScrollFps'),
     lpScrollFpsOut: $('#lpScrollFpsOut'),
+    lpScrollFpsUnlimited: $('#lpScrollFpsUnlimited'),
+    lpScrollFpsUnlimitedText: $('#lpScrollFpsUnlimitedText'),
     lpPresetDefault: $('#lpPresetDefault'),
     lpPresetUltra: $('#lpPresetUltra'),
 
@@ -1124,10 +1130,36 @@
     return HC.normalizeLowPowerOptions(state.settings.frontControls && state.settings.frontControls.lowPowerOptions);
   }
 
+  /* 숫자 제한 3종의 "제한 없음"(-1) 미니 토글 — ON(오른쪽·초록) = 제한 켜짐 / OFF(왼쪽·회색) = 제한 없음.
+     "제한 없음" 동안에도 슬라이더의 마지막 숫자 값을 기억해 두어, 제한을 다시 켜면 그대로 복원한다. */
+  const lpUnlimitedMemory = {
+    maxNotes: HC.DEFAULT_LOW_POWER_OPTIONS.maxNotes,
+    maxEmojis: HC.DEFAULT_LOW_POWER_OPTIONS.maxEmojis,
+    scrollFps: HC.DEFAULT_LOW_POWER_OPTIONS.scrollFps,
+  };
+  function lpLimitEls(kind) {
+    if (kind === 'maxNotes') return { input: els.lpMaxNotes, out: els.lpMaxNotesOut, toggle: els.lpMaxNotesUnlimited, text: els.lpMaxNotesUnlimitedText };
+    if (kind === 'maxEmojis') return { input: els.lpMaxEmojis, out: els.lpMaxEmojisOut, toggle: els.lpMaxEmojisUnlimited, text: els.lpMaxEmojisUnlimitedText };
+    return { input: els.lpScrollFps, out: els.lpScrollFpsOut, toggle: els.lpScrollFpsUnlimited, text: els.lpScrollFpsUnlimitedText };
+  }
+  function lpLimitMeta(kind) {
+    if (kind === 'maxNotes') return { lim: HC.LOW_POWER_LIMITS.maxNotes, unit: '개', name: '쪽지 수' };
+    if (kind === 'maxEmojis') return { lim: HC.LOW_POWER_LIMITS.maxEmojis, unit: '개', name: '동시 이모지' };
+    return { lim: HC.LOW_POWER_LIMITS.scrollFps, unit: 'fps', name: '자동 스크롤 FPS' };
+  }
+  function lpFormatValue(kind, v) {
+    const meta = lpLimitMeta(kind);
+    return meta.unit === 'fps' ? (v + ' fps') : (v + meta.unit);
+  }
+
   function setLpSliderUI(input, out, value, lim, unit) {
-    const v = Math.round(HC.clamp(Number(value), lim.min, lim.max));
-    if (out) out.textContent = unit === 'fps' ? (v + ' fps') : (v + unit);
-    if (input) {
+    const unlimited = value === HC.LOW_POWER_UNLIMITED;
+    if (out) {
+      out.textContent = unlimited ? '제한 없음' : (unit === 'fps' ? (value + ' fps') : (value + unit));
+      out.classList.toggle('is-unlimited', unlimited);
+    }
+    if (input && !unlimited) {
+      const v = Math.round(HC.clamp(Number(value), lim.min, lim.max));
       const pct = lim.max > lim.min ? ((v - lim.min) / (lim.max - lim.min)) * 100 : 0;
       input.style.setProperty('--vol', pct.toFixed(1) + '%');
     }
@@ -1136,7 +1168,9 @@
   function lpSummaryText(o) {
     return '흐림 ' + (o.disableBlur ? '끔' : '켬') + ' · 그림자 ' + (o.disableShadows ? '끔' : '켬') +
       ' · 애니 ' + (o.disableAnimations ? '끔' : '켬') +
-      ' · 쪽지 ' + o.maxNotes + '개 · 이모지 ' + o.maxEmojis + '개 · ' + o.scrollFps + 'fps';
+      ' · ' + (o.maxNotes === HC.LOW_POWER_UNLIMITED ? '쪽지 제한 없음' : '쪽지 ' + o.maxNotes + '개') +
+      ' · ' + (o.maxEmojis === HC.LOW_POWER_UNLIMITED ? '이모지 제한 없음' : '이모지 ' + o.maxEmojis + '개') +
+      ' · ' + (o.scrollFps === HC.LOW_POWER_UNLIMITED ? 'FPS 제한 없음' : o.scrollFps + 'fps');
   }
 
   function renderLowPowerOptionsSection() {
@@ -1153,12 +1187,40 @@
     setT(els.lpBlurToggle, els.lpBlurText, o.disableBlur === false);
     setT(els.lpShadowToggle, els.lpShadowText, o.disableShadows === false);
     setT(els.lpAnimToggle, els.lpAnimText, o.disableAnimations === false);
-    if (els.lpMaxNotes && document.activeElement !== els.lpMaxNotes) els.lpMaxNotes.value = String(o.maxNotes);
-    if (els.lpMaxEmojis && document.activeElement !== els.lpMaxEmojis) els.lpMaxEmojis.value = String(o.maxEmojis);
-    if (els.lpScrollFps && document.activeElement !== els.lpScrollFps) els.lpScrollFps.value = String(o.scrollFps);
-    setLpSliderUI(els.lpMaxNotes, els.lpMaxNotesOut, o.maxNotes, HC.LOW_POWER_LIMITS.maxNotes, '개');
-    setLpSliderUI(els.lpMaxEmojis, els.lpMaxEmojisOut, o.maxEmojis, HC.LOW_POWER_LIMITS.maxEmojis, '개');
-    setLpSliderUI(els.lpScrollFps, els.lpScrollFpsOut, o.scrollFps, HC.LOW_POWER_LIMITS.scrollFps, 'fps');
+    /* 숫자 제한 3종 — 값이 -1(제한 없음)이면 토글 OFF(왼쪽·회색) + 슬라이더 비활성(마지막 숫자 값 유지) + 배지 "제한 없음" */
+    ['maxNotes', 'maxEmojis', 'scrollFps'].forEach(function (kind) {
+      const e = lpLimitEls(kind);
+      const meta = lpLimitMeta(kind);
+      const val = o[kind];
+      const unlimited = val === HC.LOW_POWER_UNLIMITED;
+      if (unlimited) {
+        /* 슬라이더가 보여주던 마지막 숫자 값을 기억하고 비활성 상태로 그대로 둔다 */
+        if (e.input) {
+          const shown = Number(e.input.value);
+          if (Number.isFinite(shown) && shown >= meta.lim.min && shown <= meta.lim.max) lpUnlimitedMemory[kind] = Math.round(shown);
+          if (document.activeElement !== e.input) e.input.value = String(lpUnlimitedMemory[kind]);
+          e.input.disabled = true;
+          e.input.setAttribute('aria-disabled', 'true');
+        }
+      } else {
+        lpUnlimitedMemory[kind] = val;
+        if (e.input) {
+          if (document.activeElement !== e.input) e.input.value = String(val);
+          e.input.disabled = false;
+          e.input.setAttribute('aria-disabled', 'false');
+        }
+      }
+      if (e.input && e.input.closest) {
+        const fieldEl = e.input.closest('.lp-slider-field');
+        if (fieldEl) fieldEl.classList.toggle('is-unlimited', unlimited);
+      }
+      if (e.toggle) {
+        e.toggle.classList.toggle('on', !unlimited);
+        e.toggle.setAttribute('aria-pressed', String(!unlimited));
+      }
+      if (e.text) e.text.textContent = unlimited ? '제한 없음' : '제한 켜짐';
+      setLpSliderUI(e.input, e.out, unlimited ? HC.LOW_POWER_UNLIMITED : val, meta.lim, meta.unit);
+    });
     if (els.lowPowerOptionsSummary) els.lowPowerOptionsSummary.textContent = lpSummaryText(o);
   }
 
@@ -2341,6 +2403,31 @@
       const next = Object.assign({}, cur, { disableAnimations: !cur.disableAnimations });
       writeLowPowerOptions(next, next.disableAnimations ? '저사양 애니메이션을 껐어요.' : '저사양에서 애니메이션을 켰어요.');
     });
+
+    /* 저사양 세부 옵션 — 숫자 제한 ON/OFF 미니 토글 (ON=오른쪽·초록 제한 켜짐 / OFF=왼쪽·회색 제한 없음 -1) */
+    function onLpLimitToggle(kind) {
+      const meta = lpLimitMeta(kind);
+      const cur = lowPowerOptionsState();
+      const unlimitedNow = cur[kind] === HC.LOW_POWER_UNLIMITED;
+      const next = Object.assign({}, cur);
+      if (unlimitedNow) {
+        /* 제한 다시 켜기 — 기억해 둔 마지막 숫자 값 복원 (0 = 이모지 숨김도 그대로 복원) */
+        const rawMem = Number(lpUnlimitedMemory[kind]);
+        const mem = Math.round(HC.clamp(Number.isFinite(rawMem) ? rawMem : meta.lim.def, meta.lim.min, meta.lim.max));
+        next[kind] = mem;
+        writeLowPowerOptions(next, meta.name + ' 제한을 켰어요 (' + lpFormatValue(kind, mem) + ').');
+      } else {
+        /* 제한 끄기 — 현재 숫자를 기억해 두고 -1(제한 없음) 저장 */
+        const rawCur = Number(cur[kind]);
+        const curVal = Math.round(HC.clamp(Number.isFinite(rawCur) ? rawCur : meta.lim.def, meta.lim.min, meta.lim.max));
+        lpUnlimitedMemory[kind] = curVal;
+        next[kind] = HC.LOW_POWER_UNLIMITED;
+        writeLowPowerOptions(next, meta.name + ' 제한을 해제했어요 (제한 없음).');
+      }
+    }
+    if (els.lpMaxNotesUnlimited) els.lpMaxNotesUnlimited.addEventListener('click', function () { onLpLimitToggle('maxNotes'); });
+    if (els.lpMaxEmojisUnlimited) els.lpMaxEmojisUnlimited.addEventListener('click', function () { onLpLimitToggle('maxEmojis'); });
+    if (els.lpScrollFpsUnlimited) els.lpScrollFpsUnlimited.addEventListener('click', function () { onLpLimitToggle('scrollFps'); });
 
     /* 저사양 세부 슬라이더 — 드래그 중 값 배지 즉시 갱신, 220ms 디바운스 저장 + change 즉시 저장 */
     let lpSliderTimer = null;
