@@ -16,6 +16,9 @@
     nowArtist: $('#nowArtist'),
     nowState: $('#nowState'),
     banNotice: $('#banNotice'),
+    notePausedNotice: $('#notePausedNotice'),
+    notePausedText: $('#notePausedText'),
+    composeCard: $('.compose-card'),
     noteForm: $('#noteForm'),
     nameInput: $('#nameInput'),
     textInput: $('#textInput'),
@@ -23,8 +26,13 @@
     limitHint: $('#limitHint'),
     sendBtn: $('#sendBtn'),
     formStatus: $('#formStatus'),
+    viewNotesCard: $('#viewNotesCard'),
+    viewNotesPaused: $('#viewNotesPaused'),
+    viewNotesPausedText: $('#viewNotesPausedText'),
     recentNotes: $('#recentNotes'),
     emojiDock: $('#emojiDock'),
+    emojiPausedNotice: $('#emojiPausedNotice'),
+    emojiPausedText: $('#emojiPausedText'),
     dockTitle: $('#dockTitle'),
     dockViewport: $('#dockViewport'),
     dockPrev: $('#dockPrev'),
@@ -72,6 +80,13 @@
   };
 
   /* ── UI helpers ───────────────────────────────────────────────────────── */
+  function clientFeatures() {
+    return state.settings.clientFeatures || HC.normalizeClientFeatures(null);
+  }
+  function notesPaused() { return clientFeatures().studentNotes === false; }
+  function emojisPaused() { return clientFeatures().studentEmojis === false; }
+  function viewNotesPaused() { return clientFeatures().studentViewNotes === false; }
+
   function setStatus(message, kind) {
     els.formStatus.textContent = message || '';
     els.formStatus.className = 'form-status' + (kind ? ' ' + kind : '');
@@ -82,6 +97,13 @@
   }
 
   function renderRecentNotes() {
+    if (viewNotesPaused()) {
+      /* 다른 이의 쪽지 보기 일시중지 — 다른 사람의 쪽지를 숨기고 문구는 #viewNotesPaused 에 표시 */
+      els.recentNotes.innerHTML = '';
+      els.recentNotes.hidden = true;
+      return;
+    }
+    els.recentNotes.hidden = false;
     if (!state.recent.length) {
       els.recentNotes.innerHTML = '<li class="recent-empty">아직 메모가 없어요. 첫 번째 메모를 남겨 보세요!</li>';
       return;
@@ -92,6 +114,33 @@
         '<span class="ri-time">' + HC.esc(HC.relTime(n.createdAt)) + '</span></div>' +
         '<p class="ri-text">' + HC.esc(n.text) + '</p></li>';
     }).join('');
+  }
+
+  /* 설정(settings/clientFeatures)에 따라 학생 페이지 기능 일시중지 UI 반영 */
+  function applyClientFeatures() {
+    const c = clientFeatures();
+    const nPaused = c.studentNotes === false;
+    const ePaused = c.studentEmojis === false;
+    const vPaused = c.studentViewNotes === false;
+    if (els.notePausedNotice) {
+      els.notePausedNotice.hidden = !nPaused;
+      if (els.notePausedText) els.notePausedText.textContent = nPaused ? c.msgStudentNotes : '';
+    }
+    if (els.composeCard) els.composeCard.classList.toggle('is-paused', nPaused);
+    if (els.noteForm) els.noteForm.classList.toggle('is-paused', nPaused);
+    els.nameInput.disabled = nPaused;
+    els.textInput.disabled = nPaused;
+    if (nPaused) setStatus('', '');
+    if (els.viewNotesPaused) {
+      els.viewNotesPaused.hidden = !vPaused;
+      if (els.viewNotesPausedText) els.viewNotesPausedText.textContent = vPaused ? c.msgStudentViewNotes : '';
+    }
+    if (els.emojiPausedNotice) {
+      els.emojiPausedNotice.hidden = !ePaused;
+      if (els.emojiPausedText) els.emojiPausedText.textContent = ePaused ? c.msgStudentEmojis : '';
+    }
+    renderBanState();
+    renderRecentNotes();
   }
 
   /* ── Emoji dock: one single row, paged left/right (arrows + swipe) ────── */
@@ -188,10 +237,12 @@
 
   function renderBanState() {
     const banned = state.banned;
+    const ePaused = emojisPaused();
     els.banNotice.hidden = !banned;
-    els.sendBtn.disabled = banned || state.sending;
+    els.sendBtn.disabled = banned || notesPaused() || state.sending;
     els.emojiDock.classList.toggle('disabled', banned);
-    $$('.emoji-btn', els.dockButtons).forEach(function (b) { b.disabled = banned; });
+    els.emojiDock.classList.toggle('is-paused', ePaused);
+    $$('.emoji-btn', els.dockButtons).forEach(function (b) { b.disabled = banned || ePaused; });
     if (banned) {
       els.dockTitle.textContent = '차단된 IP는 이모지를 보낼 수 없어요';
     } else if (HC.emojiListFromSettings(state.settings).length) {
@@ -417,6 +468,7 @@
   function sendEmoji(emoji) {
     const season = state.season;
     if (!season) return;
+    if (emojisPaused()) { HC.toast(clientFeatures().msgStudentEmojis, 'err'); return; }
     Promise.resolve(HC.getIp()).then(function (ip) {
       if (!state.ip) { state.ip = ip; state.ipKey = HC.ipToKey(ip); onIpReady(); }
       return state.db.ref('emojis/' + season).push({
@@ -445,6 +497,7 @@
 
   async function submitNote() {
     if (state.sending) return;
+    if (notesPaused()) { setStatus(clientFeatures().msgStudentNotes, 'err'); return; }
     const name = els.nameInput.value.trim();
     const text = els.textInput.value.trim();
 
@@ -508,7 +561,7 @@
       }
     } finally {
       state.sending = false;
-      els.sendBtn.disabled = state.banned;
+      els.sendBtn.disabled = state.banned || notesPaused();
       els.sendBtn.textContent = '메모 보내기 🎄';
     }
   }
@@ -526,6 +579,7 @@
 
     renderDock();
     updateCounter();
+    applyClientFeatures();
 
     els.textInput.addEventListener('input', updateCounter);
     els.noteForm.addEventListener('submit', function (ev) {
@@ -537,6 +591,7 @@
       const btn = ev.target.closest ? ev.target.closest('.emoji-btn') : null;
       if (!btn) return;
       if (state.banned) { HC.toast('차단된 IP는 반응을 보낼 수 없습니다.', 'err'); return; }
+      if (emojisPaused()) { HC.toast(clientFeatures().msgStudentEmojis, 'err'); return; }
       const now = Date.now();
       if (now - state.lastEmojiAt < HC.EMOJI_COOLDOWN_MS) return;
       state.lastEmojiAt = now;
@@ -593,6 +648,7 @@
       renderDock();
       updatePlayerCard();
       updateLimitHint();
+      applyClientFeatures();
       if (next.season !== prevSeason) {
         state.season = next.season;
         switchSeason(next.season);

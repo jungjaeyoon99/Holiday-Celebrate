@@ -161,6 +161,22 @@ body.student-page {
 .emoji-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 .emoji-dock.disabled .dock-title { color: var(--err); }
 
+/* ── 기능 일시중지 (settings/clientFeatures) ───────────────────────────── */
+.feature-paused { display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; font-weight: 700; text-align: left; }
+.feature-paused[hidden] { display: none !important; }
+.feature-paused .fp-icon { flex: none; font-size: 14px; line-height: 1.45; opacity: 0.85; }
+#noteForm.is-paused .field { opacity: 0.55; }
+#noteForm.is-paused input, #noteForm.is-paused textarea { background: rgba(255, 255, 255, 0.55); cursor: not-allowed; }
+.compose-card.is-paused #sendBtn { opacity: 0.5; }
+.recent-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.recent-head h2 { margin-bottom: 0; }
+.recent-tag { font-size: 11px; font-weight: 800; letter-spacing: 0.04em; color: var(--green); padding: 2px 8px; border-radius: 999px; background: rgba(20, 83, 45, 0.08); border: 1px solid rgba(20, 83, 45, 0.16); white-space: nowrap; }
+.recent-paused { padding: 10px 12px; border-radius: 12px; background: rgba(243, 178, 58, 0.14); border: 1px solid rgba(243, 178, 58, 0.32); color: #7a5200; font-size: 13px; }
+.dock-paused { display: flex; align-items: flex-start; justify-content: center; gap: 6px; margin-bottom: 6px; font-size: 11px; font-weight: 700; line-height: 1.35; color: #7a5200; text-align: center; }
+.dock-paused[hidden] { display: none !important; }
+.emoji-dock.is-paused .dock-title { display: none; }
+.emoji-dock.is-paused { border-color: rgba(243, 178, 58, 0.55); }
+
 /* ── 저작권 푸터 (본문 흐름 맨 아래 · 고정 이모지 독 위) ─────────────────── */
 .site-copyright {
   width: 100%;

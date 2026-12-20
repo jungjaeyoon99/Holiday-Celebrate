@@ -145,6 +145,47 @@
           ".validate": false
         }
       },
+      "clientFeatures": {
+        "studentNotes": {
+          ".validate": "newData.isBoolean()"
+        },
+        "studentEmojis": {
+          ".validate": "newData.isBoolean()"
+        },
+        "studentViewNotes": {
+          ".validate": "newData.isBoolean()"
+        },
+        "frontNotes": {
+          ".validate": "newData.isBoolean()"
+        },
+        "frontMusic": {
+          ".validate": "newData.isBoolean()"
+        },
+        "frontEmojis": {
+          ".validate": "newData.isBoolean()"
+        },
+        "msgStudentNotes": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "msgStudentEmojis": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "msgStudentViewNotes": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "msgFrontNotes": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "msgFrontMusic": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "msgFrontEmojis": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "$other": {
+          ".validate": false
+        }
+      },
       "sync": {
         ".write": "auth != null && root.child('roles').child(auth.uid).val() === 'subadmin' && newData.exists() && newData.hasChildren(['seq','updatedAt','forceLocked']) && newData.child('seq').val() === (data.exists() ? data.child('seq').val() : 0) + 1 && newData.child('updatedAt').val() === now && newData.child('forceLocked').val() === (data.exists() ? data.child('forceLocked').val() : false)",
         ".validate": "newData.hasChildren(['seq','updatedAt','forceLocked']) && newData.child('seq').isNumber() && newData.child('updatedAt').isNumber() && newData.child('forceLocked').isBoolean()",
@@ -172,7 +213,7 @@
           "deleted"
         ],
         "$noteId": {
-          ".write": "newData.exists() && newData.hasChildren(['name','nameKey','text','ip','ipKey','createdAt','deleted']) && ((!data.exists() && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (auth != null && root.child('roles').child(auth.uid).val() === 'subadmin' && data.exists() && data.child('deleted').val() === false && newData.child('deleted').val() === true && newData.child('deletedAt').isNumber() && newData.child('deletedAt').val() === now && newData.child('deletedBy').val() === auth.uid && newData.child('name').val() === data.child('name').val() && newData.child('nameKey').val() === data.child('nameKey').val() && newData.child('text').val() === data.child('text').val() && newData.child('ip').val() === data.child('ip').val() && newData.child('ipKey').val() === data.child('ipKey').val() && newData.child('createdAt').val() === data.child('createdAt').val() && newData.child('editedAt').val() === data.child('editedAt').val() && newData.child('editedBy').val() === data.child('editedBy').val() && newData.child('restoredAt').val() === data.child('restoredAt').val() && newData.child('restoredBy').val() === data.child('restoredBy').val()))",
+          ".write": "newData.exists() && newData.hasChildren(['name','nameKey','text','ip','ipKey','createdAt','deleted']) && ((!data.exists() && root.child('settings').child('clientFeatures').child('studentNotes').val() !== false && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (auth != null && root.child('roles').child(auth.uid).val() === 'subadmin' && data.exists() && data.child('deleted').val() === false && newData.child('deleted').val() === true && newData.child('deletedAt').isNumber() && newData.child('deletedAt').val() === now && newData.child('deletedBy').val() === auth.uid && newData.child('name').val() === data.child('name').val() && newData.child('nameKey').val() === data.child('nameKey').val() && newData.child('text').val() === data.child('text').val() && newData.child('ip').val() === data.child('ip').val() && newData.child('ipKey').val() === data.child('ipKey').val() && newData.child('createdAt').val() === data.child('createdAt').val() && newData.child('editedAt').val() === data.child('editedAt').val() && newData.child('editedBy').val() === data.child('editedBy').val() && newData.child('restoredAt').val() === data.child('restoredAt').val() && newData.child('restoredBy').val() === data.child('restoredBy').val()))",
           ".validate": "newData.hasChildren(['name','nameKey','text','ip','ipKey','createdAt','deleted']) && $season.matches(/^[a-z0-9_-]{1,32}$/) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 30 && newData.child('nameKey').isString() && newData.child('nameKey').val().length >= 1 && newData.child('nameKey').val().length <= 30 && newData.child('text').isString() && newData.child('text').val().length >= 1 && newData.child('text').val().length <= 500 && newData.child('ip').isString() && newData.child('ipKey').isString() && newData.child('createdAt').isNumber() && newData.child('deleted').isBoolean() && (data.exists() || (newData.child('deleted').val() === false && newData.child('createdAt').val() === now && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true)) && (data.exists() || (auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (!newData.child('deletedAt').exists() && !newData.child('deletedBy').exists() && !newData.child('editedAt').exists() && !newData.child('editedBy').exists() && !newData.child('restoredAt').exists() && !newData.child('restoredBy').exists()))",
           "name": {
             ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 30 && newData.val().matches(/\\S/)"
@@ -230,7 +271,7 @@
           "deleted"
         ],
         "$emojiId": {
-          ".write": "newData.exists() && newData.hasChildren(['emoji','ip','ipKey','createdAt','deleted']) && ((!data.exists() && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin'))",
+          ".write": "newData.exists() && newData.hasChildren(['emoji','ip','ipKey','createdAt','deleted']) && ((!data.exists() && root.child('settings').child('clientFeatures').child('studentEmojis').val() !== false && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true) || (auth != null && root.child('roles').child(auth.uid).val() === 'admin'))",
           ".validate": "newData.hasChildren(['emoji','ip','ipKey','createdAt','deleted']) && $season.matches(/^[a-z0-9_-]{1,32}$/) && newData.child('emoji').isString() && newData.child('emoji').val().length >= 1 && newData.child('emoji').val().length <= 16 && newData.child('ip').isString() && newData.child('ipKey').isString() && newData.child('createdAt').isNumber() && newData.child('deleted').isBoolean() && (data.exists() || (newData.child('deleted').val() === false && newData.child('createdAt').val() === now && root.child('ipBans').child(newData.child('ipKey').val()).child('banned').val() !== true)) && (data.exists() || (auth != null && root.child('roles').child(auth.uid).val() === 'admin') || (!newData.child('deletedAt').exists() && !newData.child('deletedBy').exists()))",
           "emoji": {
             ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 16"

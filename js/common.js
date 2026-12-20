@@ -58,6 +58,45 @@
     maxEmojis: 0,
     scrollFps: 15,
   });
+  /* 학생·전자칠판 기능 제어 (settings/clientFeatures) — database.rules.json 검증 범위와 동일.
+     boolean 6종은 없으면 true(허용), false 일 때만 일시중지.
+     문구 6종은 없거나 비어 있으면 아래 기본 문구를 쓴다 (최대 160자). */
+  HC.MAX_CLIENT_FEATURE_MSG_LEN = 160;
+  HC.CLIENT_FEATURE_FLAGS = Object.freeze([
+    'studentNotes', 'studentEmojis', 'studentViewNotes',
+    'frontNotes', 'frontMusic', 'frontEmojis',
+  ]);
+  HC.CLIENT_FEATURE_MSG_KEYS = Object.freeze([
+    'msgStudentNotes', 'msgStudentEmojis', 'msgStudentViewNotes',
+    'msgFrontNotes', 'msgFrontMusic', 'msgFrontEmojis',
+  ]);
+  HC.DEFAULT_CLIENT_FEATURES = Object.freeze({
+    studentNotes: true,
+    studentEmojis: true,
+    studentViewNotes: true,
+    frontNotes: true,
+    frontMusic: true,
+    frontEmojis: true,
+    msgStudentNotes: '잠시 쪽지 전송 기능이 관리자에 의해 일시중지 되었습니다.',
+    msgStudentEmojis: '잠시 이모지 전송 기능이 관리자에 의해 일시중지 되었습니다.',
+    msgStudentViewNotes: '잠시 다른 사람의 쪽지 보기 기능이 관리자에 의해 일시중지 되었습니다.',
+    msgFrontNotes: '잠시 쪽지 표시 기능이 관리자에 의해 일시중지 되었습니다.',
+    msgFrontMusic: '잠시 노래 재생 기능이 관리자에 의해 일시중지 되었습니다.',
+    msgFrontEmojis: '잠시 이모지 표시 기능이 관리자에 의해 일시중지 되었습니다.',
+  });
+  HC.normalizeClientFeatures = function (raw) {
+    const o = raw && typeof raw === 'object' ? raw : {};
+    const out = {};
+    HC.CLIENT_FEATURE_FLAGS.forEach(function (k) {
+      /* 없으면 허용(true) — false 일 때만 일시중지 (예전 DB 호환) */
+      out[k] = o[k] !== false;
+    });
+    HC.CLIENT_FEATURE_MSG_KEYS.forEach(function (k) {
+      const s = typeof o[k] === 'string' ? o[k].trim().slice(0, HC.MAX_CLIENT_FEATURE_MSG_LEN) : '';
+      out[k] = s || HC.DEFAULT_CLIENT_FEATURES[k];
+    });
+    return out;
+  };
 
   /* ── DOM ──────────────────────────────────────────────────────────────── */
   HC.$ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -178,6 +217,7 @@
         locked: false, allowBackgroundNext: false, tvLiveSync: false, lowPowerMode: false,
         lowPowerOptions: HC.normalizeLowPowerOptions(null),
       },
+      clientFeatures: HC.normalizeClientFeatures(null),
       sync: { seq: 0, updatedAt: 0, forceLocked: false },
     };
   };
@@ -234,6 +274,7 @@
     const ns = r.notesScroll && typeof r.notesScroll === 'object' ? r.notesScroll : {};
     const qr = r.qrCode && typeof r.qrCode === 'object' ? r.qrCode : {};
     const fc = r.frontControls && typeof r.frontControls === 'object' ? r.frontControls : {};
+    const cf = r.clientFeatures && typeof r.clientFeatures === 'object' ? r.clientFeatures : {};
     const sy = r.sync && typeof r.sync === 'object' ? r.sync : {};
     const nsSpeedRaw = (ns.speed === null || ns.speed === undefined || ns.speed === '') ? NaN : Number(ns.speed);
     const nsSpeed = Number.isFinite(nsSpeedRaw)
@@ -291,6 +332,8 @@
         /* 저사양 세부 옵션 — 없는 예전 DB 는 기본 저사양 값으로 안전하게 호환 */
         lowPowerOptions: HC.normalizeLowPowerOptions(fc.lowPowerOptions),
       },
+      /* 학생·전자칠판 기능 제어 — 없는 예전 DB 는 전부 허용(true) + 기본 문구로 호환 */
+      clientFeatures: HC.normalizeClientFeatures(cf),
       sync: {
         seq: intOr(sy.seq, 0),
         updatedAt: intOr(sy.updatedAt, 0),

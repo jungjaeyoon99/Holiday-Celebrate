@@ -186,6 +186,9 @@
     lpPresetDefault: $('#lpPresetDefault'),
     lpPresetUltra: $('#lpPresetUltra'),
 
+    /* 학생·전자칠판 기능 제어 (settings/clientFeatures · admin ONLY) */
+    clientFeaturesState: $('#clientFeaturesState'),
+
     /* 모든 화면 실시간 강제 연동 */
     forceSyncBtn: $('#forceSyncBtn'),
     forceSyncMeta: $('#forceSyncMeta'),
@@ -443,6 +446,7 @@
     renderNoteScrollSection();
     renderQrSection();
     renderFrontLockSection();
+    renderClientFeaturesSection();
     renderForceSyncSection();
     refreshSeasonSelects();
 
@@ -1239,6 +1243,83 @@
       renderLowPowerOptionsSection();
       HC.toast('저사양 세부 옵션 저장 실패: ' + friendlyErr(err), 'err');
       return false;
+    });
+  }
+
+  /* ── 학생·전자칠판 기능 제어 (settings/clientFeatures · admin ONLY) ───────
+     토글 ON(오른쪽·초록) = 허용 중 (값 !== false) / OFF(왼쪽·회색) = 일시중지 (false).
+     문구 6종은 160자 이하, 빈 문자열은 클라이언트가 기본 문구로 대체한다. */
+  const CLIENT_FEATURE_DEFS = [
+    { key: 'studentNotes', msgKey: 'msgStudentNotes', name: '학생 쪽지 전송' },
+    { key: 'studentEmojis', msgKey: 'msgStudentEmojis', name: '학생 이모지 전송' },
+    { key: 'studentViewNotes', msgKey: 'msgStudentViewNotes', name: '다른 이의 쪽지 보기' },
+    { key: 'frontNotes', msgKey: 'msgFrontNotes', name: '전자칠판 쪽지 표시' },
+    { key: 'frontMusic', msgKey: 'msgFrontMusic', name: '전자칠판 노래 재생' },
+    { key: 'frontEmojis', msgKey: 'msgFrontEmojis', name: '전자칠판 이모지 표시' },
+  ];
+  function cfDom(key) {
+    const cap = key.charAt(0).toUpperCase() + key.slice(1);
+    return {
+      row: document.querySelector('.cf-row[data-cf-key="' + key + '"]'),
+      toggle: document.getElementById('cf' + cap + 'Toggle'),
+      text: document.getElementById('cf' + cap + 'Text'),
+      input: document.getElementById('cf' + cap + 'Msg'),
+      save: document.getElementById('cf' + cap + 'Save'),
+    };
+  }
+  function renderClientFeaturesSection() {
+    const cf = state.settings.clientFeatures || HC.normalizeClientFeatures(null);
+    let paused = 0;
+    CLIENT_FEATURE_DEFS.forEach(function (def) {
+      const d = cfDom(def.key);
+      if (!d.toggle) return;
+      const on = cf[def.key] !== false;
+      if (!on) paused++;
+      d.toggle.classList.toggle('on', on);
+      d.toggle.setAttribute('aria-pressed', String(on));
+      if (d.text) d.text.textContent = on ? '허용 중' : '일시중지';
+      if (d.row) d.row.classList.toggle('is-paused', !on);
+      const msg = cf[def.msgKey] || HC.DEFAULT_CLIENT_FEATURES[def.msgKey];
+      if (d.input && document.activeElement !== d.input) d.input.value = msg;
+    });
+    if (els.clientFeaturesState) {
+      els.clientFeaturesState.textContent = paused
+        ? ('일시중지 ' + paused + ' / ' + CLIENT_FEATURE_DEFS.length)
+        : ('모두 허용 중 (' + CLIENT_FEATURE_DEFS.length + ')');
+    }
+  }
+  function writeClientFeatureFlag(def, next) {
+    const cf = state.settings.clientFeatures;
+    const prev = cf[def.key] !== false;
+    cf[def.key] = next;
+    renderClientFeaturesSection();
+    const flagPatch = {};
+    flagPatch[def.key] = next;
+    state.db.ref('settings/clientFeatures').update(flagPatch).then(function () {
+      HC.toast(def.name + (next ? ' 기능을 다시 허용했어요.' : ' 기능을 일시중지했어요.'), 'ok');
+    }).catch(function (err) {
+      cf[def.key] = prev;
+      renderClientFeaturesSection();
+      HC.toast('기능 제어 설정 저장 실패: ' + friendlyErr(err), 'err');
+    });
+  }
+  function saveClientFeatureMessage(def) {
+    const d = cfDom(def.key);
+    if (!d.input) return;
+    const cf = state.settings.clientFeatures;
+    const prev = cf[def.msgKey];
+    const raw = String(d.input.value || '').trim().slice(0, HC.MAX_CLIENT_FEATURE_MSG_LEN);
+    d.input.value = raw;
+    cf[def.msgKey] = raw || HC.DEFAULT_CLIENT_FEATURES[def.msgKey];
+    renderClientFeaturesSection();
+    const msgPatch = {};
+    msgPatch[def.msgKey] = raw;
+    state.db.ref('settings/clientFeatures').update(msgPatch).then(function () {
+      HC.toast(raw ? (def.name + ' 일시중지 문구를 저장했어요.') : (def.name + ' 일시중지 문구를 기본 문구로 되돌렸어요.'), 'ok');
+    }).catch(function (err) {
+      cf[def.msgKey] = prev;
+      renderClientFeaturesSection();
+      HC.toast('일시중지 문구 저장 실패: ' + friendlyErr(err), 'err');
     });
   }
 
@@ -2541,6 +2622,27 @@
     els.logList.addEventListener('click', handleBanAction);
     els.logSeasonSelect.addEventListener('change', function () {
       setLogSeason(els.logSeasonSelect.value);
+    });
+
+    /* 학생·전자칠판 기능 제어 — 토글 즉시 저장 · 문구 저장 버튼/Enter (admin ONLY) */
+    CLIENT_FEATURE_DEFS.forEach(function (def) {
+      const d = cfDom(def.key);
+      if (!d.toggle) return;
+      d.toggle.addEventListener('click', function () {
+        if (state.role !== 'admin') return;
+        const cf = state.settings.clientFeatures;
+        writeClientFeatureFlag(def, cf[def.key] === false);
+      });
+      if (d.save) d.save.addEventListener('click', function () {
+        if (state.role !== 'admin') return;
+        saveClientFeatureMessage(def);
+      });
+      if (d.input) d.input.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          if (state.role === 'admin') saveClientFeatureMessage(def);
+        }
+      });
     });
   }
 

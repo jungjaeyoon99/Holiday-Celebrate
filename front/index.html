@@ -9,8 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-<link rel="stylesheet" href="../css/base.css?v=20261220h" />
-<link rel="stylesheet" href="../css/front.css?v=20261220h" />
+<link rel="stylesheet" href="../css/base.css?v=20261220i" />
+<link rel="stylesheet" href="../css/front.css?v=20261220i" />
 </head>
 <body class="front-page is-paused">
 
@@ -43,6 +43,12 @@
   <div class="np-title" id="npTitle">Holiday-Celebrate</div>
   <div class="np-artist" id="npArtist">음악을 불러오는 중…</div>
   <div class="np-eq" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+  <!-- 기능 일시중지 안내 (settings/clientFeatures) — 중앙 곡명 블록 바로 아래 -->
+  <div class="front-paused-stack" id="frontPausedStack" hidden>
+    <div class="front-paused" id="frontNotesPaused" hidden role="status" aria-live="polite"><span class="fp-icon" aria-hidden="true">⏸</span><span id="frontNotesPausedText"></span></div>
+    <div class="front-paused" id="frontMusicPaused" hidden role="status" aria-live="polite"><span class="fp-icon" aria-hidden="true">⏸</span><span id="frontMusicPausedText"></span></div>
+    <div class="front-paused" id="frontEmojisPaused" hidden role="status" aria-live="polite"><span class="fp-icon" aria-hidden="true">⏸</span><span id="frontEmojisPausedText"></span></div>
+  </div>
 </section>
 
 <div class="tv-live-badge" id="tvLiveBadge" hidden aria-hidden="true">📺 TV 실시간 연동 중</div>
@@ -93,8 +99,8 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script src="../js/common.js?v=20261220h"></script>
-<script src="../js/qrcode-generator.js?v=20261220h"></script>
-<script src="../js/front.js?v=20261220h"></script>
+<script src="../js/common.js?v=20261220i"></script>
+<script src="../js/qrcode-generator.js?v=20261220i"></script>
+<script src="../js/front.js?v=20261220i"></script>
 </body>
 </html>

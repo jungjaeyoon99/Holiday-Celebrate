@@ -29,6 +29,16 @@
     layerB: $('#bgLayerB'),
     notesLeft: $('#notesLeft'),
     notesRight: $('#notesRight'),
+    notesField: $('#notesField'),
+    frontCenter: $('#frontCenter'),
+    npEq: $('.np-eq'),
+    frontPausedStack: $('#frontPausedStack'),
+    frontNotesPaused: $('#frontNotesPaused'),
+    frontNotesPausedText: $('#frontNotesPausedText'),
+    frontMusicPaused: $('#frontMusicPaused'),
+    frontMusicPausedText: $('#frontMusicPausedText'),
+    frontEmojisPaused: $('#frontEmojisPaused'),
+    frontEmojisPausedText: $('#frontEmojisPausedText'),
     emojiField: $('#emojiField'),
     npTitle: $('#npTitle'),
     npArtist: $('#npArtist'),
@@ -164,6 +174,11 @@
     lowPowerOptions: HC.normalizeLowPowerOptions(null),
     /* 강제 실시간 연동 고정 (settings/sync.forceLocked) */
     forceLocked: false,
+    /* 학생·전자칠판 기능 제어 (settings/clientFeatures) */
+    frontMusicPaused: false,
+    musicPausedWanted: null,
+    frontNotesPaused: false,
+    frontEmojisPaused: false,
     /* 관리자 ‘모든 화면 실시간 강제 연동’ 신호 (settings/sync.seq) */
     forceSyncInit: false,
     lastSeenForceSyncSeq: 0,
@@ -259,6 +274,15 @@
     return req.then(function () { return true; }).catch(function () { return false; });
   }
 
+  /* ── 학생·전자칠판 기능 제어 (settings/clientFeatures) ────────────────────
+     없으면 전부 허용(true). false 일 때만 해당 기능을 /front 에서 일시중지한다. */
+  function clientFeatures() {
+    return state.settings.clientFeatures || HC.normalizeClientFeatures(null);
+  }
+  function frontNotesPaused() { return clientFeatures().frontNotes === false; }
+  function frontMusicPaused() { return clientFeatures().frontMusic === false; }
+  function frontEmojisPaused() { return clientFeatures().frontEmojis === false; }
+
   /* ── 설정 반영 ────────────────────────────────────────────────────────── */
   function handleSettings(raw) {
     const s = HC.normalizeSettings(raw);
@@ -294,8 +318,117 @@
     applyQrVisibility();
     applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
     applyBackgroundNextButton();
+    applyClientFeatures();
     handleForceSyncSignal(s.sync);
     updateSyncButton();
+  }
+
+  /* ── 기능 일시중지 반영 (쪽지 표시 · 노래 재생 · 이모지 표시) ─────────────── */
+  function applyClientFeatures() {
+    const c = clientFeatures();
+    applyFrontNotesFeature();
+    applyFrontEmojisFeature();
+    applyFrontMusicFeature();
+    if (els.frontNotesPausedText) els.frontNotesPausedText.textContent = c.frontNotes === false ? c.msgFrontNotes : '';
+    if (els.frontMusicPausedText) els.frontMusicPausedText.textContent = c.frontMusic === false ? c.msgFrontMusic : '';
+    if (els.frontEmojisPausedText) els.frontEmojisPausedText.textContent = c.frontEmojis === false ? c.msgFrontEmojis : '';
+    const anyPaused = c.frontNotes === false || c.frontMusic === false || c.frontEmojis === false;
+    if (els.frontPausedStack) els.frontPausedStack.hidden = !anyPaused;
+    scheduleCenterVarUpdate();
+  }
+
+  /* 모바일 세로에서는 쪽지 열이 중앙 곡명 블록(일시중지 안내 포함) 아래에서 시작하도록
+     실제 내용 하단을 CSS 변수 --front-center-bottom 으로 넘긴다. */
+  let centerVarRaf = 0;
+  function scheduleCenterVarUpdate() {
+    if (centerVarRaf) return;
+    const raf = window.requestAnimationFrame || function (fn) { return setTimeout(fn, 16); };
+    centerVarRaf = raf(function () {
+      centerVarRaf = 0;
+      updateCenterVar();
+    });
+  }
+  function updateCenterVar() {
+    let bottom = 0;
+    [els.npEq, els.frontPausedStack].forEach(function (el) {
+      if (!el || el.hidden) return;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0 && r.bottom > bottom) bottom = r.bottom;
+    });
+    if (bottom > 0) {
+      document.documentElement.style.setProperty('--front-center-bottom', Math.round(bottom) + 'px');
+    }
+  }
+
+  /* 전자칠판 쪽지 표시 (frontNotes): false 면 말풍선·자동 스크롤 숨김/정지, 다시 켜면 그대로 재개 */
+  function applyFrontNotesFeature() {
+    const paused = frontNotesPaused();
+    const wasPaused = state.frontNotesPaused;
+    state.frontNotesPaused = paused;
+    document.body.classList.toggle('front-notes-paused', paused);
+    if (els.frontNotesPaused) els.frontNotesPaused.hidden = !paused;
+    if (paused) {
+      stopNoteScrollLoop();
+    } else if (wasPaused) {
+      resyncNotesAfterViewportChange();
+    } else {
+      updateNoteScrollLoop();
+    }
+  }
+
+  /* 전자칠판 이모지 표시 (frontEmojis): false 면 떠오르는 이모지 새로 생성 중단 + 진행 중인 것 모두 제거 */
+  function applyFrontEmojisFeature() {
+    const paused = frontEmojisPaused();
+    state.frontEmojisPaused = paused;
+    if (els.frontEmojisPaused) els.frontEmojisPaused.hidden = !paused;
+    if (paused && els.emojiField) {
+      while (els.emojiField.firstElementChild) els.emojiField.firstElementChild.remove();
+    }
+  }
+
+  /* 전자칠판 노래 재생 (frontMusic): false 면 즉시 정지(YouTube·로컬 모두) + 워치독 자동 재개/스킵 억제.
+     다시 켜지면 일시중지 직전의 재생 의도(shouldPlay 또는 서버 isPlaying)대로 깨끗하게 재개한다. */
+  function applyFrontMusicFeature() {
+    const paused = frontMusicPaused();
+    const wasPaused = state.frontMusicPaused;
+    state.frontMusicPaused = paused;
+    document.body.classList.toggle('front-music-paused', paused);
+    if (els.frontMusicPaused) els.frontMusicPaused.hidden = !paused;
+    if (paused) {
+      if (!wasPaused) {
+        /* 일시중지 직전 재생 의도 기억 — 이미 상위 게이트가 기억해 뒀으면 보존 */
+        if (state.shouldPlay) state.musicPausedWanted = true;
+        else if (state.musicPausedWanted === null || state.musicPausedWanted === undefined) {
+          state.musicPausedWanted = !!(state.dbPlayer && state.dbPlayer.isPlaying === true);
+        }
+      }
+      state.shouldPlay = false;
+      state.resumeAttempts = 0;
+      hideUnlockBadge();
+      clearPlaybackTimers();
+      state.wd = null;
+      if (state.usingLocal) {
+        try { els.audio.pause(); } catch (_) {}
+      }
+      if (state.ytReady && state.ytPlayer && typeof state.ytPlayer.pauseVideo === 'function') {
+        try { state.ytPlayer.pauseVideo(); } catch (_) {}
+      }
+      updatePlayerUI();
+      return;
+    }
+    if (wasPaused) {
+      const want = (state.musicPausedWanted === null || state.musicPausedWanted === undefined)
+        ? !!(state.dbPlayer && state.dbPlayer.isPlaying === true)
+        : !!state.musicPausedWanted;
+      state.musicPausedWanted = null;
+      if (want) {
+        state.shouldPlay = true;
+        updatePlayerUI();
+        ensurePlaying();
+      } else {
+        updatePlayerUI();
+      }
+    }
   }
 
   /* ── 커스텀 플리(My List) 재생 목록 ────────────────────────────────────
@@ -554,7 +687,8 @@
 
   function selectTrack(dbIndex, wantPlay) {
     if (!state.tracks.length) {
-      state.shouldPlay = !!wantPlay;
+      if (frontMusicPaused()) state.musicPausedWanted = !!wantPlay;
+      state.shouldPlay = !!wantPlay && !frontMusicPaused();
       updatePlayerUI();
       return;
     }
@@ -566,7 +700,8 @@
     state.embedErrorCount = 0;
     state.playingIndex = idx;
     state.currentTrack = track;
-    state.shouldPlay = !!wantPlay;
+    if (frontMusicPaused()) state.musicPausedWanted = !!wantPlay;
+    state.shouldPlay = !!wantPlay && !frontMusicPaused();
     state.ytState = -1;
     clearPlaybackTimers();
     state.resumeAttempts = 0;
@@ -619,7 +754,8 @@
     state.embedTitle = title || '';
     state.playingIndex = -1;
     state.currentTrack = null;
-    state.shouldPlay = !!wantPlay;
+    if (frontMusicPaused()) state.musicPausedWanted = !!wantPlay;
+    state.shouldPlay = !!wantPlay && !frontMusicPaused();
     state.ytState = -1;
     state.errorSkipCount = 0;
     state.embedErrorCount = 0;
@@ -675,6 +811,7 @@
   function loadYtTrack(track, wantPlay, startSeconds) {
     if (!state.ytPlayer) return;
     if (!track.youtubeId) { hideUnlockBadge(); return; }
+    if (frontMusicPaused()) wantPlay = false; /* 일시중지 중에는 절대 재생 시작 금지 (cue만) */
     const start = Math.max(0, Math.floor(Number(startSeconds) || 0));
     state.lastPlayTime = start;
     state.wd = null;
@@ -697,6 +834,7 @@
   }
 
   function playLocal() {
+    if (frontMusicPaused()) return;
     const a = els.audio;
     a.volume = HC.clamp(state.volume / 100, 0, 1);
     let p = null;
@@ -710,6 +848,21 @@
   }
 
   function setPlaying(wantPlay) {
+    if (frontMusicPaused()) {
+      /* 관리자가 노래 재생을 일시중지 — 재생 요청은 의도만 기억하고 실제 재생은 막는다 */
+      state.musicPausedWanted = !!wantPlay;
+      state.shouldPlay = false;
+      hideUnlockBadge();
+      clearPlaybackTimers();
+      state.wd = null;
+      if (state.usingLocal) {
+        try { els.audio.pause(); } catch (_) {}
+      } else if (state.ytReady && state.ytPlayer && typeof state.ytPlayer.pauseVideo === 'function') {
+        try { state.ytPlayer.pauseVideo(); } catch (_) {}
+      }
+      updatePlayerUI();
+      return;
+    }
     state.shouldPlay = !!wantPlay;
     if (state.shouldPlay) {
       /* 관리자/DB 가 다시 재생을 시키면 스킵·재시도 카운터를 초기화 */
@@ -732,6 +885,7 @@
   }
 
   function ensurePlaying() {
+    if (frontMusicPaused()) { state.shouldPlay = false; return; }
     if (state.isEmbed) {
       if (state.ytReady && state.ytPlayer) {
         if (state.embedVideoId && state.ytState !== 1) {
@@ -757,6 +911,7 @@
   }
 
   function restartCurrent() {
+    if (frontMusicPaused()) return;
     if (!state.isEmbed && (state.playingIndex < 0 || !state.currentTrack)) return;
     state.wd = null;
     state.lastPlayTime = 0;
@@ -1386,6 +1541,7 @@
     els.btnPlay.textContent = playing ? '⏸' : '▶';
     els.btnPlay.setAttribute('aria-label', playing ? '일시정지' : '재생');
     document.body.classList.toggle('is-paused', !playing);
+    scheduleCenterVarUpdate();
     updateSyncButton();
   }
 
@@ -1445,8 +1601,8 @@
   function updateSyncButton() {
     if (!els.syncBtn) return;
     const diverged = !isFrontSyncedToServer();
-    /* 강제 실시간 연동 고정 중 · TV 실시간 연동 중에는 항상 숨김 (이미 서버 상태와 연결됨) */
-    const hide = isTvActive() || state.forceLocked || !diverged;
+    /* 강제 실시간 연동 고정 중 · TV 실시간 연동 중 · 노래 재생 일시중지 중에는 항상 숨김 */
+    const hide = isTvActive() || state.forceLocked || !diverged || frontMusicPaused();
     els.syncBtn.hidden = hide;
     els.syncBtn.disabled = hide || state.frontControlsLocked;
     els.syncBtn.setAttribute('aria-hidden', String(hide));
@@ -1545,6 +1701,7 @@
 
   function control(cmd) {
     if (!isTvActive() && (state.frontControlsLocked || state.forceLocked)) return; /* 관리자가 전자칠판 조작을 잠금 */
+    if (frontMusicPaused()) return; /* 관리자가 노래 재생을 일시중지 */
     const n = state.tracks.length;
     if (isTvActive()) {
       /* TV 실시간 연동: 서버(settings/player)에 직접 쓴다 — 모든 전자칠판이 따라온다 */
@@ -1629,6 +1786,11 @@
           if (!state.usingLocal) rememberPlayTime();
           if (s === 1) { /* PLAYING */
             state.audioUnlocked = true;
+            if (frontMusicPaused()) { /* 일시중지 중이면 즉시 다시 멈춤 */
+              try { state.ytPlayer.pauseVideo(); } catch (_) {}
+              state.ytState = 2;
+              return;
+            }
             state.resumeAttempts = 0;
             state.adminErrorSkipCount = 0;
             requestLowQuality();
@@ -1835,7 +1997,7 @@
     const st = state.noteScroll;
     const overflow = refreshNoteOverflow();
     const ns = state.settings.notesScroll || { autoScroll: false, speed: HC.NOTE_SCROLL_SPEED_DEFAULT };
-    const want = !!ns.autoScroll && overflow;
+    const want = !!ns.autoScroll && overflow && !frontNotesPaused();
     if (want && st.raf == null) {
       st.lastTs = 0;
       st.raf = requestAnimationFrame(tickNoteScroll);
@@ -1853,7 +2015,7 @@
     const st = state.noteScroll;
     st.raf = requestAnimationFrame(tickNoteScroll);
     const ns = state.settings.notesScroll || { autoScroll: false, speed: HC.NOTE_SCROLL_SPEED_DEFAULT };
-    if (!ns.autoScroll) { st.lastTs = 0; return; }
+    if (!ns.autoScroll || frontNotesPaused()) { st.lastTs = 0; return; }
     const cols = noteCols();
     let overflow = false;
     for (let i = 0; i < cols.length; i++) { if (noteMax(cols[i]) > NOTE_SCROLL_MIN_OVERFLOW) { overflow = true; break; } }
@@ -2202,7 +2364,7 @@
       if (known || note.deleted === true) return;
       if (!state.notesReady) return;
       addBubble(snap.key, note, true);
-      state.sound.pop();
+      if (!frontNotesPaused()) state.sound.pop();
     };
     const onChanged = function (snap) {
       if (state.season !== season) return;
@@ -2240,6 +2402,10 @@
   function spawnEmoji(emoji) {
     if (typeof emoji !== 'string' || !emoji) return;
     const field = els.emojiField;
+    if (frontEmojisPaused()) { /* 관리자가 전자칠판 이모지 표시를 일시중지 — 새 이모지 금지 + 진행 중 모두 제거 */
+      if (field) while (field.firstElementChild) field.firstElementChild.remove();
+      return;
+    }
     const cap = maxFloatEmojis();
     if (cap <= 0) { /* 저사양 옵션 maxEmojis 0 = 떠오르는 이모지 숨김 */
       while (field.firstElementChild) field.firstElementChild.remove();
@@ -2381,7 +2547,10 @@
     if (els.syncBtn) els.syncBtn.addEventListener('click', syncLocalToServer);
 
     els.audio.addEventListener('ended', function () { if (state.usingLocal) handleTrackEnded(); });
-    els.audio.addEventListener('playing', function () { state.errorSkipCount = 0; hideUnlockBadge(); });
+    els.audio.addEventListener('playing', function () {
+      if (frontMusicPaused()) { try { els.audio.pause(); } catch (_) {} return; }
+      state.errorSkipCount = 0; hideUnlockBadge();
+    });
     els.audio.addEventListener('error', function () {
       if (!state.usingLocal || !state.currentTrack) return;
       if (state.currentTrack.youtubeId) fallbackToYouTube(state.currentTrack);
@@ -2441,6 +2610,13 @@
     state.db.ref('settings').on('value', function (snap) {
       handleSettings(snap.val());
     });
+    window.addEventListener('resize', scheduleCenterVarUpdate, { passive: true });
+    document.addEventListener('fullscreenchange', scheduleCenterVarUpdate);
+    document.addEventListener('webkitfullscreenchange', scheduleCenterVarUpdate);
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+      document.fonts.ready.then(scheduleCenterVarUpdate).catch(function () {});
+    }
+    scheduleCenterVarUpdate();
   }
 
   boot();
