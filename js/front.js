@@ -5,9 +5,17 @@
 
    YouTube 연속 재생(개입 없는 교실 재생) 안전장치:
    - 곡이 끝나면(ENDED) loadVideoById 로 다음 곡을 직접 재생 (자동재생 목록/추천 UI 안 씀)
-   - onError(2/5/100/101/150) → 500ms 뒤 다음 곡으로 자동 스킵 (전곡 실패 시 무한 루프 방지)
-   - 워치독: 재생 중 상태가 UNSTARTED/CUED/BUFFERING 에 14초 이상 머물거나
-     currentTime 이 멈추면 playVideo() 1회 재시도 → 그래도 멈추면 다음 곡으로 스킵
+   - 영구 재생 불가 오류(100/101/150 등)만 500ms 뒤 다음 곡으로 자동 스킵 (전곡 실패 시 무한 루프 방지)
+   - 일시 오류(HTML5 오류 5 · 오프라인)는 스킵·보고하지 않고 같은 곡을 저장된 위치(lastPlayTime)부터
+     최대 3회 부드럽게 다시 불러온다 (1.5s → 3s → 6s 백오프, 3초 이상 전진하면 카운터 초기화)
+   - 워치독: 네트워크가 느리거나 CPU 가 낮아 버퍼링(BUFFERING)되거나 재생 중 currentTime 이 멈춰도
+     절대 스킵하지 않는다 — 백그라운드 탭(document.hidden)·오프라인 동안은 판정을 멈추고,
+     필요하면 playVideo() 를 지수 백오프로 부드럽게 재촉만 한다. 시작 전(UNSTARTED/CUED)에는
+     같은 영상을 한 번 다시 불러오기만 한다
+   - window offline/online: 오프라인 동안 오류 스킵·워치독을 완전히 멈추고, 다시 온라인이 되면
+     같은 곡을 lastPlayTime 위치에서 자동으로 이어 재생
+   - youtube iframe 은 최소 안전 크기 200×200 · opacity 0.001(화면에 안 보이지만 재생은 유지) ·
+     suggestedQuality 'tiny' / setPlaybackQuality('tiny') 로 화질·디코딩 부담을 낮추는 best-effort 힌트
    - PAUSED 가 의도치 않게 발생하면 최대 3회까지 부드럽게 재개 시도
    ========================================================================== */
 (function () {
@@ -45,8 +53,11 @@
   /* 타이밍 상수 (테스트에서 window.HC_FRONT_TIMINGS 로 줄여서 검증) */
   const TIMING = Object.assign({
     tickMs: 2000,       /* 워치독 점검 주기 */
-    stuckMs: 14000,     /* 이 시간 이상 멈춰 있으면 재시도 */
-    retryGraceMs: 8000, /* playVideo() 재시도 후 이만큼 더 멈추면 다음 곡으로 */
+    stuckMs: 14000,     /* 이 시간 이상 currentTime 이 멈춰 있으면 부드럽게 playVideo() 재촉 (스킵 안 함) */
+    retryGraceMs: 8000, /* (임베드 전용) playVideo() 재시도 후 이만큼 더 멈추면 같은 임베드 영상 재로드 */
+    bufferNudgeMs: 25000, /* BUFFERING(3) 이 이만큼 이어지면 playVideo() 를 부드럽게 재촉 (절대 스킵 안 함) */
+    startReloadMs: 20000, /* UNSTARTED(-1)/CUED(5) 가 이만큼 이어지면 같은 영상을 한 번 다시 불러오기 (스킵 안 함) */
+    transientRetryMs: [1500, 3000, 6000], /* 일시 오류(코드 5 등) 같은 곡 재시도 간격 — 최대 3회 */
     errorDelayMs: 500,  /* onError 후 다음 곡으로 넘어가기 전 짧은 여유 */
     resumeBaseMs: 600,  /* PAUSED 자동 재개 간격 기준 */
     scrollPauseMs: 1300,     /* 자동 스크롤이 위/아래 끝에 닿은 뒤 쉬는 시간 */
@@ -105,6 +116,13 @@
     resumeTimer: null,
     wd: null,
     wdTimer: null,
+    /* 네트워크·성능 무관 이어재생 */
+    lastPlayTime: 0,            /* 마지막으로 실제 재생이 흐르던 위치(초) — 오류/오프라인/버퍼링 후 이어서 재생 */
+    transientRetryCount: 0,     /* 일시 오류(코드 5 등) 같은 곡 재시도 횟수 (최대 3) */
+    transientRetryTimer: null,
+    transientBaseTime: -1,      /* 재시도 후 재생이 이 지점 +3초 이상 전진하면 재시도 카운터 초기화 */
+    startReloads: 0,            /* 시작 전(UNSTARTED/CUED) 같은 영상 재로드 횟수 — 곡당 1회 */
+    pendingOnlineResume: false, /* 오프라인 중 오류로 중단 → online 이벤트 때 이어서 재생 예정 */
     /* DB 동기화 — dbPlayer/prevDbPlayer 는 서버 settings/player 스냅샷 */
     dbPlayer: { trackIndex: 0, isPlaying: false, volume: 70, command: '', commandSeq: 0 },
     prevDbPlayer: null,
@@ -521,6 +539,12 @@
   function clearPlaybackTimers() {
     if (state.resumeTimer) { clearTimeout(state.resumeTimer); state.resumeTimer = null; }
     if (state.errorSkipTimer) { clearTimeout(state.errorSkipTimer); state.errorSkipTimer = null; }
+    if (state.transientRetryTimer) { clearTimeout(state.transientRetryTimer); state.transientRetryTimer = null; }
+  }
+
+  /* 오프라인 여부 — navigator.onLine === false 일 때만 오프라인으로 본다(구형 브라우저 undefined 허용) */
+  function isOffline() {
+    try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch (_) { return false; }
   }
 
   function selectTrack(dbIndex, wantPlay) {
@@ -542,6 +566,11 @@
     clearPlaybackTimers();
     state.resumeAttempts = 0;
     state.wd = null;
+    state.lastPlayTime = 0;
+    state.transientRetryCount = 0;
+    state.transientBaseTime = -1;
+    state.startReloads = 0;
+    state.pendingOnlineResume = false;
 
     /* 이전 소리 정지 */
     try {
@@ -592,6 +621,11 @@
     clearPlaybackTimers();
     state.resumeAttempts = 0;
     state.wd = null;
+    state.lastPlayTime = 0;
+    state.transientRetryCount = 0;
+    state.transientBaseTime = -1;
+    state.startReloads = 0;
+    state.pendingOnlineResume = false;
 
     try {
       els.audio.pause();
@@ -625,17 +659,34 @@
     return (state.currentTrack && state.currentTrack.title) || '';
   }
 
-  function loadYtTrack(track, wantPlay) {
+  /* 저화질 힌트(best-effort) — YouTube 는 화질 강제를 더 이상 보장하지 않으므로 실패해도 조용히 무시.
+     영상까지 아예 안 그리는 '오디오 전용' 은 IFrame API 로 불가능해, 최소 크기(200×200)의 숨은 호스트와
+     suggestedQuality 'tiny'(144p) 힌트로 디코딩·대역폭 부담만 낮춘다. */
+  function requestLowQuality() {
+    if (!state.ytReady || !state.ytPlayer || typeof state.ytPlayer.setPlaybackQuality !== 'function') return;
+    try { state.ytPlayer.setPlaybackQuality('tiny'); } catch (_) {}
+  }
+
+  function loadYtTrack(track, wantPlay, startSeconds) {
     if (!state.ytPlayer) return;
     if (!track.youtubeId) { hideUnlockBadge(); return; }
+    const start = Math.max(0, Math.floor(Number(startSeconds) || 0));
+    state.lastPlayTime = start;
+    state.wd = null;
     try {
-      /* 곡 전환은 항상 loadVideoById — 자동재생 목록/추천에 맡기지 않음 */
-      if (wantPlay) state.ytPlayer.loadVideoById(track.youtubeId);
-      else state.ytPlayer.cueVideoById(track.youtubeId);
+      /* 곡 전환은 항상 loadVideoById — 자동재생 목록/추천에 맡기지 않음.
+         이어 재생(startSeconds > 0)이면 그 위치부터 불러오고, 화질 힌트(tiny)를 함께 넘긴다. */
+      if (wantPlay) {
+        const loadArg = { videoId: track.youtubeId, startSeconds: start, suggestedQuality: 'tiny' };
+        state.ytPlayer.loadVideoById(loadArg);
+      } else {
+        state.ytPlayer.cueVideoById(track.youtubeId);
+      }
     } catch (err) {
       console.warn('[HC] YouTube load failed', err);
     }
     applyYtVolume();
+    requestLowQuality();
     if (wantPlay) scheduleUnlockCheck();
     else hideUnlockBadge();
   }
@@ -703,6 +754,10 @@
   function restartCurrent() {
     if (!state.isEmbed && (state.playingIndex < 0 || !state.currentTrack)) return;
     state.wd = null;
+    state.lastPlayTime = 0;
+    state.transientRetryCount = 0;
+    state.transientBaseTime = -1;
+    state.startReloads = 0;
     if (state.usingLocal) {
       try { els.audio.currentTime = 0; } catch (_) {}
       if (state.shouldPlay) playLocal();
@@ -968,15 +1023,60 @@
     state.errorSkipTimer = setTimeout(function () {
       state.errorSkipTimer = null;
       if (state.usingLocal || !state.shouldPlay) return;
+      if (isOffline()) { state.pendingOnlineResume = true; return; } /* 오프라인 중엔 스킵하지 않는다 */
       skipTrack('error ' + code);
     }, TIMING.errorDelayMs);
+  }
+
+  /* 영구 재생 불가(100/101/150 · 2 · 그 외) 처리 — 기존 동작 그대로:
+     관리자 /front 는 서버 settings/player 를 즉시 다음 곡으로, 아니면 보고 + 로컬 스킵 */
+  function handlePermanentError(code) {
+    if (tryAdminServerErrorSkip(code)) return;
+    reportTrackError(code);
+    scheduleLocalErrorSkip(code);
+  }
+
+  /* 일시 오류(HTML5 오류 5) — 같은 곡을 저장된 위치부터 최대 3회 부드럽게 다시 불러온다.
+     지수 백오프(1.5s → 3s → 6s)로 재시도하고, 바로 스킵하거나 재생 불가로 보고하지 않는다.
+     3회 모두 연속 실패했을 때만 handlePermanentError 로 넘어간다. */
+  const TRANSIENT_ERROR_CODES = [5];
+  function scheduleTransientRetry(code) {
+    if (state.transientRetryTimer) { clearTimeout(state.transientRetryTimer); state.transientRetryTimer = null; }
+    if (!state.shouldPlay || state.usingLocal) return;
+    if (isOffline()) { state.pendingOnlineResume = true; return; }
+    const delays = (Array.isArray(TIMING.transientRetryMs) && TIMING.transientRetryMs.length)
+      ? TIMING.transientRetryMs : [1500, 3000, 6000];
+    const attempt = state.transientRetryCount + 1;
+    if (attempt > 3) { handlePermanentError(code); return; }
+    const delay = Number(delays[Math.min(attempt - 1, delays.length - 1)]) || 1500;
+    console.warn('[HC] YouTube error ' + code + ' is transient — retrying same track (' + attempt + '/3) from ' +
+      Math.max(0, Math.floor(state.lastPlayTime || 0)) + 's:', trackLabel());
+    HC.toast('재생이 잠시 끊겨 이어서 다시 불러와요… (' + attempt + '/3)', 'info');
+    state.transientRetryTimer = setTimeout(function () {
+      state.transientRetryTimer = null;
+      if (!state.shouldPlay || state.usingLocal) return;
+      if (isOffline()) { state.pendingOnlineResume = true; return; }
+      state.transientRetryCount = attempt;
+      const start = Math.max(0, Math.floor(state.lastPlayTime || 0));
+      state.transientBaseTime = start;
+      if (state.isEmbed) loadYtTrack({ youtubeId: state.embedVideoId }, true);
+      else if (state.currentTrack && state.currentTrack.youtubeId) loadYtTrack(state.currentTrack, true, start);
+    }, delay);
   }
 
   function onYtError(code) {
     if (state.usingLocal) return;
     if (state.errorSkipTimer) { clearTimeout(state.errorSkipTimer); state.errorSkipTimer = null; }
-    console.warn('[HC] YouTube error ' + code + ' — skipping track ' + (state.playingIndex + 1) + ':',
+    const codeNum = Number(code);
+    rememberPlayTime();
+    console.warn('[HC] YouTube error ' + code + ' — ' + (state.playingIndex + 1) + ':',
       state.currentTrack && state.currentTrack.title);
+    /* 오프라인 중이면 어떤 오류든 일시적 네트워크 오류로 본다 — 스킵·보고하지 않고 online 을 기다린다 */
+    if (isOffline()) {
+      state.pendingOnlineResume = true;
+      if (state.transientRetryTimer) { clearTimeout(state.transientRetryTimer); state.transientRetryTimer = null; }
+      return;
+    }
     if (!state.shouldPlay) return; /* 관리자가 일시정지한 상태면 유지 */
     if (state.isEmbed) {
       /* 임베드 모드: 같은 영상을 몇 번 재시도한 뒤 포기 */
@@ -996,10 +1096,13 @@
       }, TIMING.errorDelayMs);
       return;
     }
-    /* 관리자로 로그인된 /front 는 서버를 즉시 넘긴다 (모든 화면 동시 스킵). 아니면 보고 + 로컬 스킵 */
-    if (tryAdminServerErrorSkip(code)) return;
-    reportTrackError(code);
-    scheduleLocalErrorSkip(code);
+    /* 일시 오류(HTML5 오류 5 등): 같은 곡을 이어서 최대 3회 재시도 — 바로 스킵/보고하지 않음 */
+    if (TRANSIENT_ERROR_CODES.indexOf(codeNum) >= 0 && state.transientRetryCount < 3) {
+      scheduleTransientRetry(codeNum);
+      return;
+    }
+    /* 영구 재생 불가(100/101/150) 또는 재시도 소진: 관리자 서버 스킵 / 게스트 보고 + 로컬 스킵 */
+    handlePermanentError(codeNum);
   }
 
   function scheduleResumeFromPause() {
@@ -1029,35 +1132,82 @@
     }
   }
 
-  function handleStuck(reason) {
+  /* 실제 재생 위치를 lastPlayTime 에 기억 — 오류 5 · 오프라인 · 버퍼링 후 이 위치부터 이어 재생 */
+  function rememberPlayTime(t) {
+    const cur = (typeof t === 'number') ? t : ytCurrentTime();
+    if (cur > 0 && cur > state.lastPlayTime) state.lastPlayTime = cur;
+  }
+
+  /* 워치독 판정 기준 생성 (곡이 바뀌면 새로 만든다) */
+  function newWatchdog(key, now, cur) {
+    return {
+      key: key,
+      stuckSince: 0,     /* UNSTARTED/CUED/BUFFERING 등에 머문 시작 시각 */
+      retried: false,    /* 임베드 PLAYING 스톨 1차 playVideo 재시도 여부 */
+      retryAt: 0,
+      lastTime: (cur > 0 ? cur : -1),
+      lastMoveAt: now,   /* currentTime 이 마지막으로 움직인 시각 */
+      nudges: 0,         /* 부드러운 playVideo 재촉 횟수 (지수 백오프) */
+      nextNudgeAt: 0,
+    };
+  }
+
+  /* 과거 handleStuck 의 임베드 전용 복구(같은 임베드 영상 재로드 최대 3회) — 스킵은 하지 않는다 */
+  function handleEmbedStuck(reason, now) {
     const wd = state.wd;
     if (!wd) return;
-    const now = Date.now();
     if (!wd.retried) {
       wd.retried = true;
       wd.retryAt = now;
-      console.warn('[HC] player stuck (' + reason + ') — retrying playVideo() once:', trackLabel());
+      console.warn('[HC] embed player stuck (' + reason + ') — retrying playVideo() once:', trackLabel());
       try { state.ytPlayer.playVideo(); } catch (_) {}
       return;
     }
     if (now - wd.retryAt > TIMING.retryGraceMs) {
-      console.warn('[HC] still stuck after retry — ' + reason);
-      state.wd = null;
-      if (state.isEmbed) {
-        /* 임베드 모드: 같은 영상을 다시 불러오기 (최대 3회) */
-        state.embedErrorCount++;
-        if (state.embedErrorCount > 3) {
-          state.shouldPlay = false;
-          updatePlayerUI();
-          HC.toast('임베드 영상이 계속 멈춰 있어요. 주소를 확인해 주세요.', 'err');
-          return;
-        }
-        console.warn('[HC] embed still stuck — reloading embed (' + state.embedErrorCount + '/3):', state.embedVideoId);
-        loadYtTrack({ youtubeId: state.embedVideoId }, true);
-      } else {
-        skipTrack('watchdog: ' + reason);
+      console.warn('[HC] embed still stuck after retry — ' + reason);
+      wd.retried = false;
+      wd.retryAt = now;
+      state.embedErrorCount++;
+      if (state.embedErrorCount > 3) {
+        state.shouldPlay = false;
+        updatePlayerUI();
+        HC.toast('임베드 영상이 계속 멈춰 있어요. 주소를 확인해 주세요.', 'err');
+        return;
       }
+      console.warn('[HC] embed still stuck — reloading embed (' + state.embedErrorCount + '/3):', state.embedVideoId);
+      loadYtTrack({ youtubeId: state.embedVideoId }, true);
     }
+  }
+
+  /* 재생 중(PLAYING) currentTime 이 멈춘 경우 — 절대 스킵하지 않는다.
+     온라인 · 화면 보임 상태에서만 playVideo() 를 지수 백오프로 부드럽게 재촉한다. */
+  function handlePlayingStall(reason, now) {
+    const wd = state.wd;
+    if (!wd) return;
+    if (state.isEmbed) { handleEmbedStuck(reason, now); return; }
+    if (now < wd.nextNudgeAt) return;
+    wd.nudges++;
+    const base = Math.max(200, Number(TIMING.stuckMs) || 14000);
+    const delay = Math.min(60000, base * Math.pow(2, Math.min(wd.nudges, 5)));
+    wd.nextNudgeAt = now + delay;
+    console.warn('[HC] player stalled (' + reason + ') — gentle playVideo() nudge #' + wd.nudges +
+      ' (same track, never skipping):', trackLabel());
+    try { state.ytPlayer.playVideo(); } catch (_) {}
+  }
+
+  /* 같은 영상을 저장된 위치부터 다시 불러오기 (곡을 바꾸지 않는다) */
+  function reloadSameTrack(reason, startOverride) {
+    if (!state.shouldPlay || state.usingLocal || !state.ytReady || !state.ytPlayer) return false;
+    let track = null;
+    if (state.isEmbed) track = { youtubeId: state.embedVideoId };
+    else if (state.currentTrack && state.currentTrack.youtubeId) track = state.currentTrack;
+    if (!track || !track.youtubeId) return false;
+    const start = (typeof startOverride === 'number')
+      ? Math.max(0, Math.floor(startOverride))
+      : Math.max(0, Math.floor(state.lastPlayTime || 0));
+    console.warn('[HC] reloading same track at ' + start + 's (' + reason + '):', trackLabel());
+    loadYtTrack(track, true, start);
+    return true;
   }
 
   function tickWatchdog() {
@@ -1066,13 +1216,26 @@
       return;
     }
     const now = Date.now();
-    const key = state.season + '|' + (state.isEmbed ? 'embed' : state.mode) + '|' + state.playingIndex + '|' + currentVideoId();
-    if (!state.wd || state.wd.key !== key) {
-      state.wd = { key: key, stuckSince: 0, retried: false, retryAt: 0, lastTime: -1, lastMoveAt: now };
-    }
-    const wd = state.wd;
     const s = state.ytState;
     const cur = ytCurrentTime();
+    if (cur > 0 && (s === 1 || s === 3 || s === 2)) rememberPlayTime(cur);
+    const key = state.season + '|' + (state.isEmbed ? 'embed' : state.mode) + '|' + state.playingIndex + '|' + currentVideoId();
+    if (!state.wd || state.wd.key !== key) {
+      state.wd = newWatchdog(key, now, cur);
+    }
+    const wd = state.wd;
+    /* 백그라운드 탭(브라우저 타이머 스로틀) · 오프라인(네트워크 끊김) 동안에는 워치독 판정을 완전히 멈춘다.
+       다시 보이거나 온라인이 될 때의 기준 시각을 지금으로 당겨 가짜 스톨을 만들지 않는다. */
+    if (document.hidden || isOffline()) {
+      wd.stuckSince = 0;
+      wd.lastMoveAt = now;
+      wd.retried = false;
+      wd.retryAt = 0;
+      wd.nudges = 0;
+      wd.nextNudgeAt = 0;
+      if (cur >= 0) wd.lastTime = cur;
+      return;
+    }
 
     if (s === 1) {
       /* PLAYING: currentTime 이 실제로 흐르는지 확인 */
@@ -1081,24 +1244,61 @@
         wd.lastMoveAt = now;
         wd.stuckSince = 0;
         wd.retried = false;
+        wd.retryAt = 0;
+        wd.nudges = 0;
+        wd.nextNudgeAt = 0;
+        state.startReloads = 0;
         if (cur >= 3 && state.errorSkipCount > 0) state.errorSkipCount = 0;
         if (cur >= 3 && state.embedErrorCount > 0) state.embedErrorCount = 0;
+        /* 일시 오류 재시도 후 실제로 3초 이상 전진했으면 재시도 카운터를 초기화 */
+        if (state.transientBaseTime >= 0 && cur >= state.transientBaseTime + 3) {
+          state.transientRetryCount = 0;
+          state.transientBaseTime = -1;
+        }
         return;
       }
-      if (now - wd.lastMoveAt > TIMING.stuckMs) handleStuck('state playing but currentTime stalled');
+      if (now - wd.lastMoveAt > TIMING.stuckMs) handlePlayingStall('state playing but currentTime stalled', now);
       return;
     }
-    if (s === -1 || s === 3 || s === 5) { /* UNSTARTED / BUFFERING / CUED */
+    if (s === 3) {
+      /* BUFFERING: 아무리 오래 걸려도 절대 스킵하지 않는다. 오래 걸리면 playVideo() 재촉만 부드럽게. */
       if (!wd.stuckSince) wd.stuckSince = now;
-      if (now - wd.stuckSince > TIMING.stuckMs) handleStuck('state stuck (' + s + ')');
+      if (now - wd.stuckSince > TIMING.bufferNudgeMs && now >= wd.nextNudgeAt) {
+        wd.nudges++;
+        const base = Math.max(200, Number(TIMING.bufferNudgeMs) || 25000);
+        wd.nextNudgeAt = now + Math.min(120000, base * Math.pow(2, Math.min(wd.nudges, 3)));
+        console.warn('[HC] buffering for ' + Math.round((now - wd.stuckSince) / 1000) + 's — gentle playVideo() nudge #' +
+          wd.nudges + ' (same track, never skipping):', trackLabel());
+        try { state.ytPlayer.playVideo(); } catch (_) {}
+      }
+      return;
+    }
+    if (s === -1 || s === 5) {
+      /* UNSTARTED / CUED: 시작 전 — 충분히 기다린 뒤에도 안 시작하면 같은 영상을 한 번만 다시 불러오기. 스킵 없음. */
+      if (!wd.stuckSince) { wd.stuckSince = now; wd.nextNudgeAt = 0; wd.nudges = 0; }
+      const elapsed = now - wd.stuckSince;
+      if (elapsed > TIMING.stuckMs && now >= wd.nextNudgeAt) {
+        wd.nudges++;
+        const base = Math.max(200, Number(TIMING.stuckMs) || 14000);
+        wd.nextNudgeAt = now + Math.min(60000, base * Math.pow(2, Math.min(wd.nudges, 4)));
+        console.warn('[HC] state ' + s + ' for ' + Math.round(elapsed / 1000) + 's — gentle playVideo() nudge #' +
+          wd.nudges + ' (same track, never skipping):', trackLabel());
+        try { state.ytPlayer.playVideo(); } catch (_) {}
+      }
+      if (elapsed > TIMING.startReloadMs && state.startReloads < 1) {
+        state.startReloads++;
+        console.warn('[HC] track did not start (' + (s === -1 ? 'UNSTARTED' : 'CUED') + ') — reloading same video once (never skipping):', trackLabel());
+        reloadSameTrack('start-timeout');
+      }
       return;
     }
     if (s === 2) { /* PAUSED while it should be playing */
       scheduleResumeFromPause();
       return;
     }
+    /* 그 밖의 상태 — 부드럽게 playVideo() 재촉만, 스킵 없음 */
     if (!wd.stuckSince) wd.stuckSince = now;
-    if (now - wd.stuckSince > TIMING.stuckMs) handleStuck('state ' + s);
+    if (now - wd.stuckSince > TIMING.stuckMs) handlePlayingStall('state ' + s, now);
   }
 
   /* ── 자동재생 잠금 안내 ──────────────────────────────────────────────── */
@@ -1405,13 +1605,15 @@
       playerVars.origin = window.location.origin;
     }
     state.ytPlayer = new window.YT.Player('ytMount', {
-      width: 220,
-      height: 124,
+      /* YouTube IFrame API 최소 안전 크기 200×200 — display:none·0×0 은 재생 불가/스로틀링을 유발 */
+      width: 200,
+      height: 200,
       playerVars: playerVars,
       events: {
         onReady: function () {
           state.ytReady = true;
           applyYtVolume();
+          requestLowQuality();
           const pend = state.pendingYt;
           state.pendingYt = null;
           if (pend && pend.track) loadYtTrack(pend.track, pend.play);
@@ -1419,12 +1621,20 @@
         onStateChange: function (ev) {
           const s = ev && typeof ev.data === 'number' ? ev.data : -1;
           state.ytState = s;
+          if (!state.usingLocal) rememberPlayTime();
           if (s === 1) { /* PLAYING */
             state.audioUnlocked = true;
             state.resumeAttempts = 0;
             state.adminErrorSkipCount = 0;
+            requestLowQuality();
             if (state.resumeTimer) { clearTimeout(state.resumeTimer); state.resumeTimer = null; }
-            if (state.wd) { state.wd.stuckSince = 0; state.wd.retried = false; state.wd.lastMoveAt = Date.now(); }
+            if (state.wd) {
+              state.wd.stuckSince = 0;
+              state.wd.retried = false;
+              state.wd.lastMoveAt = Date.now();
+              state.wd.nudges = 0;
+              state.wd.nextNudgeAt = 0;
+            }
             hideUnlockBadge();
           }
           if (s === 0) { /* ENDED */
@@ -2117,6 +2327,51 @@
 
     loadYouTubeApi();
     state.wdTimer = setInterval(tickWatchdog, TIMING.tickMs);
+
+    /* 탭이 백그라운드로 내려가거나 다시 보일 때 — 워치독 타이머를 리셋해 가짜 스톨을 만들지 않는다 */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) { rememberPlayTime(); return; }
+      if (state.wd) {
+        state.wd.stuckSince = 0;
+        state.wd.lastMoveAt = Date.now();
+        state.wd.retried = false;
+        state.wd.retryAt = 0;
+        state.wd.nudges = 0;
+        state.wd.nextNudgeAt = 0;
+        state.wd.lastTime = ytCurrentTime();
+      }
+    });
+
+    /* 오프라인: 오류 스킵·일시 재시도·워치독을 완전히 멈추고 아무것도 스킵/보고하지 않는다 */
+    window.addEventListener('offline', function () {
+      rememberPlayTime();
+      state.pendingOnlineResume = true;
+      if (state.transientRetryTimer) { clearTimeout(state.transientRetryTimer); state.transientRetryTimer = null; }
+      if (state.errorSkipTimer) { clearTimeout(state.errorSkipTimer); state.errorSkipTimer = null; }
+      if (state.wd) {
+        state.wd.stuckSince = 0;
+        state.wd.lastMoveAt = Date.now();
+        state.wd.retried = false;
+        state.wd.retryAt = 0;
+        state.wd.nudges = 0;
+        state.wd.nextNudgeAt = 0;
+      }
+    });
+
+    /* 다시 온라인: 끊겼던 같은 곡을 저장된 위치(lastPlayTime)에서 자동으로 이어 재생 */
+    window.addEventListener('online', function () {
+      const wasPending = state.pendingOnlineResume;
+      state.pendingOnlineResume = false;
+      if (!state.shouldPlay || state.usingLocal || !state.ytReady || !state.ytPlayer) {
+        if (state.wd) { state.wd.stuckSince = 0; state.wd.lastMoveAt = Date.now(); }
+        return;
+      }
+      if (!state.isEmbed && (!state.currentTrack || !state.currentTrack.youtubeId)) return;
+      state.transientRetryCount = 0;
+      state.transientBaseTime = -1;
+      state.startReloads = 0;
+      reloadSameTrack(wasPending ? 'online-after-offline-error' : 'online');
+    });
 
     buildQrCard();
     bindNoteScroll();

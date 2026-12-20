@@ -123,13 +123,16 @@
   - 51곡 모두 **YouTube 공식 오디오/토픽 영상**을 `youtube_id` 로 **YouTube IFrame Player API** 재생 (mp3 업로드는 하지 않음)
   - `settings/player` (`trackIndex`, `isPlaying`, `volume`, `command`, `commandSeq`) 를 실시간 구독해 `/admin` 과 동기화
   - **곡이 끝나면**(`ENDED`) `loadVideoById` 로 다음 곡을 직접 재생 (YouTube 자동재생 목록·추천 UI 를 쓰지 않음)
-  - **`onError`(2 · 5 · 100 · 101 · 150)**: 해당 곡을 콘솔에 기록(`YouTube error … — skipping track`)하고 **0.5초 뒤 다음 곡으로 자동 스킵**. 연속 3회(또는 전곡 수) 실패하면 무한 스킵 루프를 멈추고 안내 문구를 띄웁니다
-  - **워치독 타이머**(2초 간격): 재생 중인데 상태가 `UNSTARTED`/`CUED`/`BUFFERING` 에 14초 넘게 머물거나 `currentTime` 이 멈추면 `playVideo()` 를 **1회만** 재시도 → 8초 뒤에도 멈춰 있으면 다음 곡으로 자동 스킵 (오디오 잠금이 풀린 뒤에만 동작)
+  - **영구 재생 불가 `onError`(2 · 100 · 101 · 150)**: 해당 곡을 콘솔에 기록하고 **0.5초 뒤 다음 곡으로 자동 스킵**. 연속 3회(또는 전곡 수) 실패하면 무한 스킵 루프를 멈추고 안내 문구를 띄웁니다
+  - **일시 오류 `onError(5)` · 오프라인**: **스킵·오류 보고를 하지 않습니다.** 마지막으로 재생하던 위치(`state.lastPlayTime`)를 기억해 두고, 오류 5 는 같은 곡을 그 위치(`Math.floor(lastPlayTime)`)부터 **최대 3회**(1.5s → 3s → 6s 백오프) 부드럽게 다시 불러오며 상태 토스트 `재생이 잠시 끊겨 이어서 다시 불러와요… (n/3)` 를 띄웁니다. 다시 `PLAYING` 상태로 3초 이상 전진하면 재시도 카운터가 초기화되고, 3회를 모두 연속 실패했을 때만 영구 오류로 보고·스킵합니다
+  - **워치독 타이머**(2초 간격): 네트워크가 느리거나 CPU 가 낮아도 **곡을 절대 스킵하지 않습니다** — `BUFFERING(3)` 이 길어지면(기본 25초) `playVideo()` 를 지수 백오프로 부드럽게 재촉만 하고, 재생 중 `currentTime` 이 멈춰도 `playVideo()` 재촉만 반복합니다(임베드 모드만 같은 영상 재로드 최대 3회). 시작 전 `UNSTARTED`/`CUED` 는 충분히 기다린 뒤(기본 20초) 같은 영상을 **한 번** 다시 불러오기만 합니다. `document.hidden`(백그라운드 탭)·오프라인 동안은 판정을 멈추고, `visibilitychange` 로 돌아오면 타이머를 리셋합니다 (오디오 잠금이 풀린 뒤에만 동작)
+  - **`window` `offline` / `online`**: 오프라인 동안 오류 스킵·일시 재시도·워치독을 완전히 멈추고 아무것도 보고하지 않으며, 다시 온라인이 되면 같은 곡을 `state.lastPlayTime` 위치에서 자동으로 이어 재생합니다
+  - **저화질·최소 크기 힌트(성능)**: YouTube IFrame Player 는 영상까지 아예 렌더링하지 않는 '오디오 전용' 모드를 제공하지 않으므로, `#ytHost`/iframe 을 YouTube 안전 최소 크기 **200×200**(`opacity:0.001`, `pointer-events:none` — `display:none`·0×0 아님)으로 유지하고 `loadVideoById({ videoId, startSeconds, suggestedQuality: 'tiny' })` 와 `setPlaybackQuality('tiny')`(best-effort, YouTube 가 화질 강제를 더 이상 보장하지 않음)로 144p 힌트만 줍니다
   - **`PAUSED` 가 의도치 않게 발생**하면(관리자 일시정지가 아닐 때) 최대 **3회**까지 간격을 늘려 가며 부드럽게 재개를 시도하고, 그래도 안 되면 멈춥니다
   - `playerVars`: `autoplay:1, controls:0, rel:0, modestbranding:1, playsinline:1, disablekb:1, fs:0, iv_load_policy:3, origin`(http/https 인 경우만)
   - 브라우저 자동재생이 막혀 있으면 **“👆 화면을 누르면 음악이 시작됩니다”** 배지를 띄우고, 화면을 누르면 재생 시작 (Web Audio 도 함께 잠금 해제)
   - **곡이 끝나면 서버에서 다음 곡으로 — 규칙 시간 검증 자동 넘김**: `/front` 가 **실시간 연동 중**(로컬 조절 없음 · `settings/player.mode === 'list'` · `isPlaying === true`)이면, 곡 끝(`ENDED` — YouTube 또는 로컬 `<audio>`)에 `settings/player` 를 다음 곡으로 업데이트한다 (`trackIndex: (현재+1) % 곡수`, `startedAt: ServerValue.TIMESTAMP`, `trackDurationMs: list.txt 다음 곡 길이`, `updatedAt: ServerValue.TIMESTAMP`, `lastAdvanceBy: 'auto'`). **`database.rules.json` 이 서버에서 검증**한다: ① `now >= startedAt + trackDurationMs - 8000` (곡 길이만큼 지나야만, 허용 오차 8초는 규칙 고정 — 클라이언트가 늘릴 수 없음) ② 바로 다음 곡만(+1, 마지막 인덱스 50 에서만 0 으로) ③ `startedAt === now` · `updatedAt === now` (서버 시각 위조 불가) ④ `volume`·`command`·`commandSeq`·`embedVideoId`·`embedTitle`·`embedLoop` 는 기존 값과 완전히 동일 ⑤ 들어오는 `trackDurationMs` 30000~900000ms ⑥ `lastAdvanceBy === 'auto'` ⑦ `$other: false`. 성공하면 서버 스냅샷이 **이 `/front` · 모든 `/front` · 학생 페이지**를 동시에 다음 곡으로 맞춘다. 규칙이 거절하면(PERMISSION_DENIED — 다른 전자칠판이 먼저 넘겼거나, 아직 시간이 부족하거나, 관리자가 일시정지) **조용히 무시**하고 재생이 멈추지 않게 로컬로만 다음 곡으로 넘어간다. `sync.forceLocked` 가 `true` 여도 자동 넘김은 그대로 동작한다. 사용자가 직접 조절한 화면(로컬 조절 중)은 서버에 **쓰지 않고** 기존처럼 로컬로만 넘어간다
-  - **재생 불가 곡(YouTube `onError` 2·5·100·101·150) 안전 처리** — `list` 모드에서 오류가 나면:
+  - **재생 불가 곡(영구 `onError` 2·100·101·150) 안전 처리** — `list` 모드에서 오류가 나면:
     - **관리자로 로그인된 `/front`** (`roles/{uid} === 'admin'` 확인): 서버 `settings/player` 를 **즉시** 다음 곡으로 넘깁니다 (`trackIndex: (현재+1)%곡수`, `startedAt/updatedAt: ServerValue.TIMESTAMP`, `trackDurationMs: 다음 곡 길이`, `lastAdvanceBy: 'admin'`). 관리자는 `settings` 의 admin `.write` 로 쓰므로 시간 검증과 무관하게 동작하고, **모든 `/front`·학생 화면이 같은 스냅샷을 받아 함께 다음 곡으로** 넘어갑니다 (연속 실패 시 무한 루프 방지 상한 있음).
     - **그 외(게스트 · 일반 로그인)**: `settings/player` 에는 **절대 쓰지 않고** 로컬에서 바로 다음 곡으로 넘어가며, `playerErrorReports/{시즌}/{reportId}` 에 `{trackIndex, videoId, errorCode, ipKey, createdAt: ServerValue.TIMESTAMP, deleted: false}` 를 **추가만** 남깁니다 (세션 내 `(시즌|trackIndex)` 당 1회 중복 방지).
   - `list.txt` 의 `local_file` 칸에 파일명을 적으면 그 곡은 `{시즌}/music/{파일}` 로컬 `<audio>` 로 먼저 재생되고, 파일이 없거나 오류가 나면 같은 곡을 YouTube 로 자동 폴백 (지금은 전부 비어 있어 YouTube 로 재생)
@@ -191,7 +194,7 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220b` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220d` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 - **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
 
 | 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
@@ -287,12 +290,12 @@ GitHub 저장소 파일 용량 제한 때문에 **mp3 는 업로드하지 않고
 ### ⚠️ 교실에서 처음 한 번은 클릭이 필요합니다 (Chrome 자동재생 정책)
 Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리가 있는 자동재생을 차단**합니다.
 `/front` 를 열면 **“👆 화면을 누르면 음악이 시작됩니다”** 배지가 뜨고, **화면을 한 번 클릭(또는 아무 키)** 하면 그때부터는 곡이 끝나도 다음 곡이 알아서 이어서 재생됩니다. (처음 한 번만!)
-그 이후에는 클릭·개입 없이 전체 반복 재생되며, 브라우저가 잠깐 멈춰도 워치독이 재시도·다음 곡 넘김으로 복구합니다.
+그 이후에는 클릭·개입 없이 전체 반복 재생되며, 인터넷이 느리거나 CPU 가 낮아 잠깐 버퍼링·멈춤이 생겨도 같은 곡을 이어서 재생합니다(오탐 스킵 없음).
 
 ### 💡 재생이 중간에 끊기지 않게 하는 팁
 - **YouTube 광고**: 무료 YouTube 영상은 중간에 광고가 끼어들어 음악이 잠깐 멈출 수 있습니다. 교실 PC 브라우저에 **uBlock Origin 같은 광고 차단 확장**을 설치하거나 **YouTube Premium** 계정으로 로그인해 두면 광고 없이 이어집니다. (앱은 광고를 막거나 스킵하지 않습니다)
 - **화면 꺼짐/절전**: 교실 PC 의 절전 모드·화면 보호기를 끄고, `/front` 는 전체 화면(브라우저 F11)으로 띄워 두세요. (탭이 백그라운드로 내려가면 브라우저가 재생을 지연시킬 수 있음)
-- **인터넷**: YouTube 스트리밍이므로 학교 와이파이 품질이 중요합니다. 끊김 시 워치독이 자동으로 재시도합니다.
+- **인터넷**: YouTube 스트리밍이므로 학교 와이파이 품질이 중요합니다. 느려지거나 잠깐 끊겨도 곡을 건너뛰지 않고 이어서 다시 불러오며, 다시 연결되면 끊긴 위치부터 자동으로 이어 재생합니다.
 - **플레이어 오류 대비**: 임베드가 막힌 영상(오류 101/150 등)은 0.5초 안에 건너뛰고 다음 곡을 재생합니다. 2026-12-19 전수 oEmbed 확인은 **52/52 정상**이었고, 실제 재생에서 오류 150 이었던 구 27번 곡(Jamie Cullum — Turn On The Lights)은 2026-12-20 목록에서 제거해 현재 **51곡**입니다.
 
 ### 나중에 mp3 를 추가하고 싶다면 (선택)
@@ -339,7 +342,7 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
 - `node --check` 로 모든 JS 문법 검사 통과, `python3 -m json.tool` 로 `database.rules.json` · `manifest.json` · `seasons.json` 검증 통과.
 - Playwright(Chromium headless) + **모의(mock) Firebase·YouTube** 로 `/`(390×844 · 1440×900), `/front`(1440×900), `/admin`(1440×900) 을 검증했습니다.
   (실제 `holiday-celebrate` Realtime Database 에는 테스트 데이터를 쓰지 않았습니다.)
-- 전자칠판 연속 재생 안전장치도 모의 YouTube 플레이어로 검증: `ENDED` 자동 넘김, `onError 150/101` 0.5초 스킵, 워치독 1회 재시도→스킵, `PAUSED` 자동 재개(최대 3회), 전곡 실패 시 루프 중단, 관리자 일시정지는 방해하지 않음
+- 전자칠판 연속 재생 안전장치도 모의 YouTube 플레이어로 검증: `ENDED` 자동 넘김, 영구 `onError 150/101/100` 0.5초 스킵+보고, `PAUSED` 자동 재개(최대 3회), 전곡 실패 시 루프 중단, 관리자 일시정지는 방해하지 않음 · 2026-12-20 라운드 6에서 워치독·일시 오류 동작을 네트워크/성능 무관 이어재생으로 개선(아래 참고)
 - YouTube oEmbed 임베드 가능 여부 전수 확인: **52 / 52 정상 (200 OK)** (2026-12-19 당시 52개 트랙 기준 · 이후 구 27번 곡 제거로 현재 51곡)
 - 단일 YouTube 임베드 모드도 모의 YouTube 플레이어·모의 oEmbed 로 검증: 관리자 모드 전환(기본 `q-ZFpbrokMg`), URL/ID 파싱, oEmbed 제목 자동 저장, 커스텀 제목, loop ON/OFF, 오류 재시도·워치독, 플레이리스트 ↔ 임베드 왕복 전환, 학생 페이지 제목 표시
 - 미리보기 스크린샷: `downloads/hc-preview-student.png`(모바일), `downloads/hc-preview-student-desktop.png`, `downloads/hc-preview-front.png`, `downloads/hc-preview-admin.png` (전체), `downloads/hc-preview-admin-viewport.png`, `downloads/hc-preview-admin-embed.png` (단일 임베드 모드 패널), `downloads/hc-preview-front-scroll.png` (스크롤되는 쪽지 + QR 카드), `downloads/hc-preview-admin-scroll.png` (쪽지 자동 스크롤 + QR 코드 제어)
@@ -375,6 +378,10 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - **규칙 wrap `51 → 50`**: `settings/player` `.write` 의 자동 넘김 branch(`< 50` 에서 +1 · `>= 50` 에서 0)와 tv branch(`lastAdvanceBy:'tv'` · 같은 곡/±1/0↔50 만, `trackIndex <= 50` 상한 추가) · 나머지 `83a7464` RBAC 규칙(admin·subadmin·tv·`playerErrorReports`·`settings/sync`·append-only)은 그대로 유지
   - **검증**: `scratch/hc-test/check_rules.js` **1615개 통과** (wrap 50→0 · 49→50 · 50→51 거부 · tv 50→51 거부 등 추가) · `scratch/hc-test/run_ui_tests.py` **750개 통과** (콘솔 오류 0 · 51곡 목록·50→0 자동 넘김 wrap 포함) · `node --check` 전체 JS · JSON 검증 통과
   - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 tv/subadmin 역할 규칙과 함께 `51 → 50` wrap 이 적용됩니다.
+- 2026-12-20 라운드 6 (`backup-before-playback-resilience-20261220` = `61e8aab` 이후 · `?v=20261220d`):
+  - **중간 오탐 스킵 제거 — 네트워크·성능 무관 이어재생**: `BUFFERING(3)`·재생 중 `PLAYING(1)` `currentTime` 멈춤에서 워치독이 `skipTrack()` 을 부르지 않음(부드러운 `playVideo()` 지수 백오프 재촉만, `BUFFERING` 은 25초 후부터) · 시작 전 `UNSTARTED`/`CUED` 는 20초 뒤 같은 영상 1회 재로드만 · `onError(5)` 는 같은 곡을 `Math.floor(lastPlayTime)` 부터 1.5s→3s→6s 로 최대 3회 재시도(3초 이상 전진 시 카운터 초기화)하고 재시도 소진 시에만 보고·스킵 · 영구 오류 `100/101/150` 은 기존처럼 즉시 서버/로컬 스킵+`playerErrorReports` 보고 · `document.hidden`·`offline` 중 워치독/스킵 정지, `online` 복귀 시 같은 곡을 저장 위치에서 자동 이어 재생
+  - **성능 힌트**: `#ytHost`/iframe(220×124 → **200×200**, `opacity:0.001`·`pointer-events:none` 유지) · `loadVideoById({ videoId, startSeconds, suggestedQuality:'tiny' })` + `setPlaybackQuality('tiny')` best-effort 힌트(onReady·PLAYING)
+  - **검증**: `scratch/hc-test/run_ui_tests.py` **873개 통과** (콘솔 오류 0 · 신규 39개: 중간 버퍼링 1.3초 무스킵·PLAYING 멈춤 재촉·오류 5 이어재생/카운터 초기화/3회 소진 후 스킵·영구 오류 150/100 스킵+보고·hidden/offline→online 이어재생·200×200 크기와 tiny 힌트) · `node --check js/front.js` 통과 · `database.rules.json` 변경 없음
 
 ---
 

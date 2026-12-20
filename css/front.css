@@ -352,11 +352,14 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 .bg-next-btn.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(6px) scale(0.96); }
 
 /* ── YouTube IFrame 호스트 (화면 밖처럼 보이게 — 소리만) ─────────────────── */
+/* YouTube IFrame Player 호스트 — 화면에는 보이지 않지만(opacity 0.001, pointer-events:none)
+   YouTube IFrame API 가 요구하는 최소 안전 크기 200×200 을 유지해 재생·스로틀링 문제를 막는다.
+   display:none 이나 0×0 으로 숨기면 재생이 막히거나 백그라운드로 취급된다. */
 .yt-host {
-  position: fixed; right: 10px; bottom: 92px; width: 220px; height: 124px;
+  position: fixed; right: 10px; bottom: 92px; width: 200px; height: 200px;
   opacity: 0.001; pointer-events: none; z-index: 1; overflow: hidden; border: 0;
 }
-.yt-host iframe { width: 220px; height: 124px; border: 0; }
+.yt-host iframe { width: 200px; height: 200px; border: 0; }
 
 /* ── 반응형 (작은 화면) ──────────────────────────────────────────────────── */
 @media (max-width: 1100px) {
