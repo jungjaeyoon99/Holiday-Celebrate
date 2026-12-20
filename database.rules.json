@@ -80,7 +80,7 @@
         }
       },
       "background": {
-        ".write": "auth != null && data.exists() && newData.exists() && newData.hasChildren(['index','updatedAt']) && newData.child('updatedAt').val() === now && (root.child('roles').child(auth.uid).val() === 'subadmin' || (root.child('roles').child(auth.uid).val() === 'tv' && root.child('settings').child('frontControls').child('tvLiveSync').val() === true))",
+        ".write": "auth != null && data.exists() && newData.exists() && newData.hasChildren(['index','updatedAt']) && newData.child('updatedAt').val() === now && (root.child('roles').child(auth.uid).val() === 'subadmin' || (root.child('roles').child(auth.uid).val() === 'tv' && root.child('settings').child('frontControls').child('tvLiveSync').val() === true && root.child('settings').child('frontControls').child('allowBackgroundNext').val() === true))",
         ".validate": "newData.hasChildren(['index','updatedAt']) && newData.child('index').isNumber() && newData.child('updatedAt').isNumber()",
         "index": {
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0 && newData.val() <= 999"

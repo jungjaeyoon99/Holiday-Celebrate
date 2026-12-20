@@ -199,13 +199,13 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220h` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220k` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 - **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
 
 | 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
 |---|---|---|---|---|---|
-| `settings/player` 제어 (재생·곡·음량·모드) | ✕ (시간 검증된 `auto` 다음 곡만) | ✕ (시간 검증된 `auto` 다음 곡만) | ○ 단, `lastAdvanceBy:'tv'` · 같은 곡/±1/50↔0 만 · `mode`·`embed*` 변경 불가 | ○ `lastAdvanceBy:'subadmin'` · 완전한 13필드 모양 · `updatedAt===now` | ○ |
-| `settings/background` | ✕ | ✕ | ○ (`tvLiveSync===true` 일 때) | ○ | ○ |
+| `settings/player` 제어 (재생·곡·음량·모드) | ✕ (시간 검증된 `auto` 다음 곡만) | ✕ (시간 검증된 `auto` 다음 곡만) | ○ 단, `lastAdvanceBy:'tv'` · 같은 곡/±1/50↔0 만 · `mode`·`embed*` 변경 불가 · `frontControls.locked` 와 무관하게 허용 (dock 은 UI 에서 숨김, 곡 끝 `'tv'` 다음 곡은 계속 실시간) | ○ `lastAdvanceBy:'subadmin'` · 완전한 13필드 모양 · `updatedAt===now` | ○ |
+| `settings/background` | ✕ | ✕ | ○ (`tvLiveSync===true` && `frontControls.allowBackgroundNext===true` 일 때만 · `forceLocked` 는 TV 에 미적용) | ○ | ○ |
 | `settings/sync` 강제 연동 (`seq+1`) | ✕ | ✕ | ✕ | ○ (`forceLocked` 변경 불가) | ○ (`forceLocked` 포함) |
 | `settings/frontControls` (`locked`·`allowBackgroundNext`·`tvLiveSync`·`lowPowerMode`·`lowPowerOptions`) | ✕ | ✕ | ✕ | ✕ | ○ |
 | `settings/season`·`allowedEmojis`·`limits`·`notesScroll`·`qrCode` | ✕ | ✕ | ✕ | ✕ | ○ |
@@ -214,8 +214,8 @@
 | `ipBans` · `visitorLogs` · `playerErrorReports` 관리/읽기 | ✕ (`ipBans/{ipKey}` 단일 키 읽기만 기존 규칙대로 공개) | ✕ | ✕ | ✕ | ○ |
 | `roles/{uid}` 읽기/쓰기 | 본인 것만 읽기 · 쓰기 ✕ | 본인 것만 읽기 · 쓰기 ✕ | 본인 것만 읽기 · 쓰기 ✕ | 본인 것만 읽기 · 쓰기 ✕ | 읽기 ○ · 쓰기 ✕ |
 
-  - **`tv` 계정의 `/front`**: 로그인된 uid 가 `roles/{uid} === 'tv'` 면 `settings/frontControls/tvLiveSync` 를 구독한다. **켜져 있으면** 상단에 작은 `📺 TV 실시간 연동 중` 배지가 뜨고, 잠금·허용 설정과 무관하게 하단 플레이어와 `🖼 다음 배경 ›` 버튼이 보이며 재생/일시정지·이전/다음·음량·다음 배경·곡 끝(`ENDED`) 동작이 Firebase `settings/player`(`lastAdvanceBy:'tv'`) · `settings/background` 에 직접 쓰여 다른 전자칠판·학생 화면이 실시간으로 따라온다. **꺼져 있으면** 일반 로컬 전용 `/front` 처럼 아무 설정에도 쓰지 않는다
-  - **상위 권한 상승 차단**: `roles/{uid}` 는 어느 클라이언트에서도 쓸 수 없고(`.write:false`), `subadmin`·`tv` 는 `roles`·`ipBans`·`settings/frontControls`·`settings/sync.forceLocked`·`settings/season`·`settings/allowedEmojis`·`settings/limits`·`settings/notesScroll`·`settings/qrCode`·`playerErrorReports` 에 접근할 수 없다 (규칙 시뮬레이션 262개 쓰기 + 53개 읽기 시도 모두 차단)
+  - **`tv` 계정의 `/front`**: 로그인된 uid 가 `roles/{uid} === 'tv'` 면 `settings/frontControls/tvLiveSync` 를 구독한다. **켜져 있으면** 상단에 작은 `📺 TV 실시간 연동 중` 배지가 뜨고 재생/일시정지·이전/다음·음량·다음 배경·곡 끝(`ENDED`) 동작이 Firebase `settings/player`(`lastAdvanceBy:'tv'`) · `settings/background` 에 직접 쓰여 다른 전자칠판·학생 화면이 실시간으로 따라온다. 단, **`음악·볼륨 조작 허용`(`locked`)이 꺼져 있으면 TV 도 하단 플레이어 독이 숨겨지고 조작할 수 없지만**, 규칙은 TV 의 `'tv'` 쓰기를 계속 허용하므로 **곡이 끝나면 TV 가 실시간으로 다음 곡을 넘긴다**. **`다음 배경 넘기기 허용`(`allowBackgroundNext`)이 꺼져 있으면** TV 도 `다음 배경 ›` 을 넘길 수 없다(규칙도 거부). **`강제 실시간 연동 고정`(`forceLocked`)은 TV 계정에 적용되지 않는다**. **꺼져 있으면** 일반 로컬 전용 `/front` 처럼 아무 설정에도 쓰지 않는다
+  - **상위 권한 상승 차단**: `roles/{uid}` 는 어느 클라이언트에서도 쓸 수 없고(`.write:false`), `subadmin`·`tv` 는 `roles`·`ipBans`·`settings/frontControls`·`settings/sync.forceLocked`·`settings/season`·`settings/allowedEmojis`·`settings/limits`·`settings/notesScroll`·`settings/qrCode`·`playerErrorReports` 에 접근할 수 없다 (규칙 시뮬레이션 347개 쓰기 + 53개 읽기 시도 모두 차단)
 
 ---
 
@@ -409,6 +409,11 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - **전체 페이지 저작권 푸터 추가**: `/` · `/front/` · `/admin/` 하단에 초소형·저채도 한 줄 `© 2026 Jeong Jae Yun. All rights reserved.` (`footer.site-copyright` · 9.5–10.5px · opacity 0.5 · `white-space: nowrap`)
   - `/`: 본문 흐름 맨 아래(body flex column + `margin-top:auto`)에 두고 기존 `padding-bottom:134px` 로 고정 이모지 독 위에 안착(스크롤 끝 기준 독과 여유 14.6–26.8px) · `/front/`: 하단 중앙 `position:fixed; bottom:2px` · `pointer-events:none` · z-index 5, `lp-no-shadow` 활성 시 `text-shadow:none`, 모바일(≤960px) 독 `bottom:12→18px` · QR 카드·`다음 배경 ›` `bottom:88→92px` 로 겹침 0 유지 · `/admin/`: 로그인 화면 링크 아래 + 콘솔 `.admin-shell` 맨 아래(`margin:28px auto 18px`)
   - **검증**: `scratch/hc-test/run_ui_tests.py` **1103개 통과** (신규 `test_copyright_footer` 90개: 3페이지 정확 문구·초소형 스타일 · `/` 이모지 3/10개 × 4뷰포트 독 겹침 0 · `/front/` 1440×900·1280×720·1920×1080·390×844 에서 플레이어 독·`다음 배경 ›`·QR 카드 bounding-box 겹침 0 · `lp-no-shadow` · `/admin/` 로그인·콘솔 · 콘솔 오류 0) · 전체 회귀 1013개 유지 · `database.rules.json` 변경 없음
+- 2026-12-20 라운드 11 (`backup-before-tv-respect-locks-20261220` = `30ae59e` 이후 · `?v=20261220k`):
+  - **TV 계정도 전자칠판 잠금/허용을 따름**: `settings/background/.write` 의 tv 분기에 `root.child('settings').child('frontControls').child('allowBackgroundNext').val() === true` 추가 → `allowBackgroundNext` 가 없거나 `false` 면 TV 도 배경 넘기기 거부(타입 안전, `!x.val()`/`numChildren()` 0) · `settings/player/.write` 의 tv 분기는 `locked` 와 무관하게 `'tv'` 쓰기를 계속 **허용** (admin 이 `음악·볼륨 조작 허용` 을 켜 둔 기능은 TV 도 그대로 동작) · 두 분기 모두 `forceLocked` 는 참조하지 않음(TV 는 강제 실시간 연동 고정에서 제외)
+  - `js/front.js`: `applyFrontControlsLock` — `locked === true` 면 TV 도 플레이어 독을 숨기고 `inert` + 버튼/슬라이더 비활성 (`const hide = on || (!isTvActive() && state.forceLocked)`) · `control()`·`volSlider` 입력도 `locked` 면 무시 · `backgroundNextAllowed()` 는 TV 도 `allowBackgroundNext === true` 일 때만 허용(`forceLocked` 는 TV 에 미적용) · 곡 끝(`ENDED`)은 TV 가 locked 여도 `writePlayerAsTv` (`lastAdvanceBy:'tv'`) 로 서버를 이끌고, 비-TV 역할은 기존 시간 검증 `'auto'` 다음 곡을 유지 · `admin/index.html` 의 `TV 계정 실시간 연동 허용` 도움말 갱신 · `?v=20261220k`
+  - **검증**: `scratch/hc-test/check_rules.js` **2524개 통과** (신규 TV 잠금 매트릭스: `locked` true/false/missing × `allowBackgroundNext` true/false/missing/문자열/숫자 × `forceLocked` true/false × tvLiveSync on/off · tv `'tv'` 쓰기 허용/모양 공격 거부 · 시간 검증 `'auto'` 분기 유지 · escalation 347쓰기+53읽기 0 허용 · static AST 오류 0 · `!x.val()` 0 · `numChildren` 0) · `scratch/hc-test/run_ui_tests.py` **1361개 통과** (그룹 1–6 · 콘솔 오류 0 · 신규 `test_tv_front` 44개: locked 시 dock 숨김+조작 0+강제 클릭 0쓰기·곡 끝 `'tv'` 쓰기 유지·`allowBackgroundNext` false 숨김/0쓰기·true+forceLocked 허용·unlock 회복)
+  - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 TV 다음 배경 허용 규칙이 적용됩니다.
 
 ---
 

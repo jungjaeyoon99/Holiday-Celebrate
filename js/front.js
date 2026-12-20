@@ -206,7 +206,8 @@
       els.tvLiveBadge.hidden = !on;
       els.tvLiveBadge.setAttribute('aria-hidden', String(!on));
     }
-    /* TV 실시간 연동 중에는 잠금/허용 여부와 무관하게 플레이어 독·다음 배경 버튼이 보이고 동작한다 */
+    /* TV 실시간 연동 중에는 강제 실시간 연동 고정(forceLocked)을 적용하지 않는다 (TV 가 연동을 이끈다).
+       단, 음악·볼륨 잠금(locked) · 다음 배경 허용(allowBackgroundNext)은 TV 에도 동일하게 적용된다. */
     document.body.classList.toggle('force-sync-locked', state.forceLocked && !on);
     applyFrontControlsLock(state.settings.frontControls && state.settings.frontControls.locked === true);
     applyBackgroundNextButton();
@@ -214,7 +215,7 @@
   }
 
   function writeTvVolumeDebounced(v) {
-    if (!isTvActive()) return;
+    if (!isTvActive()) return; /* TV 실시간 연동 중에만 서버에 쓴다 (dock 이 locked 로 숨겨져 있어도 규칙은 허용) */
     const p = state.dbPlayer || {};
     const patch = { volume: Math.round(v), updatedAt: HC.serverTimestamp(), lastAdvanceBy: 'tv' };
     if (!(Number(p.startedAt) > 0)) patch.startedAt = HC.serverTimestamp();
@@ -228,7 +229,7 @@
   /* TV 계정의 settings/player 쓰기 — admin writePlayer 와 같은 완전한 13필드 모양을 쓴다.
      lastAdvanceBy 는 규칙이 tv 역할에 요구하는 'tv'. 실패(규칙 거절 포함)는 콘솔 오류 없이 조용히 돌려준다. */
   function writePlayerAsTv(patch) {
-    if (!isTvActive()) return Promise.resolve(false);
+    if (!isTvActive()) return Promise.resolve(false); /* TV 실시간 연동 중에만 서버에 쓴다 (곡끝 'tv' 쓰기는 locked 여도 허용) */
     const p = state.dbPlayer || {};
     const n = state.tracks.length;
     const pMode = normalizeMode(p.mode);
@@ -1105,7 +1106,8 @@
   function handleTrackEnded() {
     if (state.isEmbed) return;
     if (isTvActive()) {
-      /* TV 실시간 연동: 곡이 끝나면 다음 곡을 서버에 쓴다 — 모든 화면이 따라온다. 실패하면 조용히 로컬로만 넘긴다 */
+      /* TV 실시간 연동: 곡이 끝나면 다음 곡을 서버에 쓴다 — 모든 화면이 따라온다. 실패하면 조용히 로컬로만 넘긴다.
+         dock 이 locked 로 숨겨져 있어도 TV 는 'tv' 이름의 다음 곡 쓰기를 계속한다 (규칙도 locked 와 무관하게 허용). */
       const p = state.dbPlayer || {};
       const n = state.tracks.length;
       if (!n) return;
@@ -1746,7 +1748,8 @@
     const on = forceLocked === true;
     const wasOn = state.forceLocked;
     state.forceLocked = on;
-    /* TV 실시간 연동 중인 TV 계정은 잠금 UI를 적용하지 않는다 (TV 조작은 서버에 쓰여 모든 화면에 반영) */
+    /* TV 실시간 연동 중인 TV 계정은 강제 실시간 연동 고정(forceLocked) UI/동기화를 적용하지 않는다 (TV 조작은 서버에 쓰여 모든 화면에 반영).
+       음악·볼륨 잠금(locked) · 다음 배경 허용(allowBackgroundNext)은 TV 에도 적용된다. */
     const lockUi = on && !isTvActive();
     document.body.classList.toggle('force-sync-locked', lockUi);
     if (lockUi && (!wasOn || state.playerOverride || state.bgOverride || !isFrontSyncedToServer())) {
@@ -1790,7 +1793,7 @@
   }
 
   function control(cmd) {
-    if (!isTvActive() && (state.frontControlsLocked || state.forceLocked)) return; /* 관리자가 전자칠판 조작을 잠금 */
+    if (state.frontControlsLocked || (!isTvActive() && state.forceLocked)) return; /* 관리자가 전자칠판 조작을 잠금 (TV 도 locked 는 따르고, forceLocked 만 면제) */
     if (frontMusicPaused()) return; /* 관리자가 노래 재생을 일시중지 */
     const n = state.tracks.length;
     if (isTvActive()) {
@@ -2376,8 +2379,10 @@
   function applyFrontControlsLock(locked) {
     const on = locked === true;
     state.frontControlsLocked = on;
-    /* TV 실시간 연동 중에는 잠금/고정과 무관하게 플레이어 독을 보이고 사용할 수 있게 유지 */
-    const hide = !isTvActive() && (on || state.forceLocked);
+    /* 음악·볼륨 잠금(locked)은 TV 실시간 연동 중에도 dock 을 숨긴다 (조작 불가).
+       단, 강제 실시간 연동 고정(forceLocked)은 TV 실시간 연동 중에는 적용하지 않는다.
+       규칙은 locked 와 무관하게 TV 의 'tv' 쓰기(곡 끝 다음 곡 등)를 계속 허용한다. */
+    const hide = on || (!isTvActive() && state.forceLocked);
     document.body.classList.toggle('front-controls-locked', hide);
     if (!els.playerDock) return;
     els.playerDock.classList.toggle('is-hidden', hide);
@@ -2391,10 +2396,11 @@
     updateSyncButton();
   }
 
-  /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만, 로컬 전용) ───── */
+  /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만) ───── */
   function backgroundNextAllowed() {
-    if (isTvActive()) return true; /* TV 실시간 연동 중에는 다음 배경 버튼이 항상 보이고 서버에 쓴다 */
-    if (state.forceLocked) return false; /* 강제 실시간 연동 고정 중에는 배경도 로컬로 못 바꿈 */
+    /* TV 실시간 연동 중에도 다음 배경 넘기기 허용(allowBackgroundNext === true)을 따른다.
+       단, 강제 실시간 연동 고정(forceLocked)은 TV 에게 적용되지 않는다. */
+    if (!isTvActive() && state.forceLocked) return false; /* 강제 실시간 연동 고정 중에는 배경도 로컬로 못 바꿈 */
     return !!(state.settings.frontControls && state.settings.frontControls.allowBackgroundNext === true);
   }
   function applyBackgroundNextButton() {
@@ -2694,7 +2700,7 @@
     els.unlockBadge.addEventListener('click', onGesture);
 
     els.volSlider.addEventListener('input', function () {
-      if (!isTvActive() && (state.frontControlsLocked || state.forceLocked)) return; /* 잠기면 볼륨 조절 불가 */
+      if (state.frontControlsLocked || (!isTvActive() && state.forceLocked)) return; /* 잠기면 볼륨 조절 불가 (TV 도 locked 는 따르고, forceLocked 만 면제) */
       const v = Number(els.volSlider.value);
       applyVolume(v);
       if (isTvActive()) { writeTvVolume(v); return; } /* TV 실시간 연동: 서버 settings/player.volume 에 쓴다 */
