@@ -423,6 +423,34 @@ body.admin-page {
 .ns-speed-field > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .ns-speed-field b { font-size: 13px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; }
 .speed-scale { display: flex; justify-content: space-between; margin-top: -4px; font-size: 11px; font-weight: 700; color: var(--muted); }
+/* ── 저사양 모드 세부 옵션 (admin only · lowPowerMode ON 일 때 펼침) ───────── */
+.lp-options-panel {
+  display: flex; flex-direction: column; gap: 12px;
+  margin-top: 2px; padding: 14px 16px; border-radius: 16px;
+  border: 1.5px solid rgba(20, 83, 45, 0.26);
+  background: linear-gradient(135deg, rgba(20, 83, 45, 0.1), rgba(255, 255, 255, 0.78) 58%);
+}
+.lp-options-panel[hidden] { display: none !important; }
+.lp-options-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 14px; flex-wrap: wrap; }
+.lp-options-title { font-size: 14px; font-weight: 800; letter-spacing: -0.01em; color: var(--green); }
+.lp-options-summary { font-size: 11.5px; font-weight: 700; color: var(--ink-soft); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lp-options-panel .hint { margin: 0; }
+.lp-toggle-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; }
+.lp-toggle-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.66); border: 1px solid var(--line);
+}
+.lp-slider-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 18px; }
+.lp-slider-field { min-width: 0; }
+.lp-slider-field > span { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.lp-slider-field > span b { margin-left: auto; font-size: 13px; font-weight: 800; color: var(--red); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-slider-field > span small { font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.lp-preset-row { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) {
+  .lp-toggle-grid, .lp-slider-grid { grid-template-columns: 1fr; }
+  .lp-options-panel { padding: 13px 12px; }
+}
+
 .qr-target code { font-size: 12px; }
 
 /* ── 메모 관리 ───────────────────────────────────────────────────────────── */

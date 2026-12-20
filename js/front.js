@@ -65,11 +65,8 @@
   }, window.HC_FRONT_TIMINGS || {});
 
   const NOTES_QUERY_LIMIT = 120;  /* DB 에서 읽어오는 최근 메모 수 */
-  const MAX_ACTIVE_NOTES = 60;    /* 전자칠판에 동시에 표시하는 활성 메모 상한 (스크롤 가능) */
-  const MAX_ACTIVE_NOTES_LOW_POWER = 24; /* 저사양 모드(body.low-power)에서의 활성 메모 상한 */
-  const MAX_FLOAT_EMOJIS = 48;           /* 기본 동시 떠오르는 이모지 상한 */
-  const MAX_FLOAT_EMOJIS_LOW_POWER = 6;  /* 저사양 모드에서의 동시 이모지 상한 */
-  const LOW_POWER_SCROLL_FRAME_MS = 33;  /* 저사양 모드 자동 스크롤 프레임 간격 (~30fps) */
+  const MAX_ACTIVE_NOTES = 60;    /* 전자칠판에 동시에 표시하는 활성 메모 상한 (스크롤 가능 · lowPowerMode false) */
+  const MAX_FLOAT_EMOJIS = 48;    /* 기본 동시 떠오르는 이모지 상한 (lowPowerMode false) */
   const NOTE_SCROLL_EDGE = 0.5;   /* 스크롤 끝 도달 판정 여유(px) */
   const NOTE_SCROLL_MIN_OVERFLOW = 2; /* 이 이상 넘칠 때만 스크롤 가능으로 판정 */
 
@@ -162,8 +159,9 @@
     unlockTimer: null,
     localHintShown: false,
     frontControlsLocked: false,
-    /* 저사양 모드 (4GB RAM 최적화): settings/frontControls/lowPowerMode */
+    /* 저사양 모드 (4GB RAM 최적화): settings/frontControls/lowPowerMode + lowPowerOptions */
     lowPowerMode: false,
+    lowPowerOptions: HC.normalizeLowPowerOptions(null),
     /* 강제 실시간 연동 고정 (settings/sync.forceLocked) */
     forceLocked: false,
     /* 관리자 ‘모든 화면 실시간 강제 연동’ 신호 (settings/sync.seq) */
@@ -291,7 +289,7 @@
     /* 플레이어: 서버 스냅샷이 실제로 바뀐 경우에만 차등 반영한다 (로컬 조절 보존). */
     applyServerPlayer(s.player);
     applyForceSyncLock(s.sync && s.sync.forceLocked === true);
-    applyLowPowerMode(s.frontControls && s.frontControls.lowPowerMode === true);
+    applyLowPowerMode(s.frontControls);
     applyNoteScrollSettings();
     applyQrVisibility();
     applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
@@ -1679,19 +1677,36 @@
   }
 
   function maxActiveNotes() {
-    return state.lowPowerMode ? MAX_ACTIVE_NOTES_LOW_POWER : MAX_ACTIVE_NOTES;
+    return state.lowPowerMode ? state.lowPowerOptions.maxNotes : MAX_ACTIVE_NOTES;
   }
   function maxFloatEmojis() {
-    return state.lowPowerMode ? MAX_FLOAT_EMOJIS_LOW_POWER : MAX_FLOAT_EMOJIS;
+    return state.lowPowerMode ? state.lowPowerOptions.maxEmojis : MAX_FLOAT_EMOJIS;
+  }
+  function lowPowerScrollFrameMs() {
+    /* 저사양 모드 자동 스크롤 프레임 간격 — scrollFps(10~60) → 1000/fps ms */
+    const lim = HC.LOW_POWER_LIMITS.scrollFps;
+    const fps = HC.clamp(Number(state.lowPowerOptions && state.lowPowerOptions.scrollFps) || lim.def, lim.min, lim.max);
+    return 1000 / fps;
   }
 
-  /* 저사양 모드 토글: body.low-power 클래스 + 상한(쪽지·이모지) 즉시 반영 */
-  function applyLowPowerMode(on) {
-    const next = on === true;
-    const was = state.lowPowerMode;
-    state.lowPowerMode = next;
-    document.body.classList.toggle('low-power', next);
-    if (was !== next) {
+  /* 저사양 모드 토글 + 세부 옵션(blur·그림자·애니·상한·FPS) 즉시 반영.
+     lowPowerMode false 면 lp-no-* 클래스를 모두 제거해 기본 모습/동작 100% 유지. */
+  function applyLowPowerMode(fc) {
+    const nextOn = !!(fc && fc.lowPowerMode === true);
+    const opt = HC.normalizeLowPowerOptions(fc && fc.lowPowerOptions);
+    const prevOn = state.lowPowerMode;
+    const prevOpt = state.lowPowerOptions;
+    state.lowPowerMode = nextOn;
+    state.lowPowerOptions = opt;
+    const blurOff = nextOn && opt.disableBlur === true;
+    const shadowOff = nextOn && opt.disableShadows === true;
+    const animOff = nextOn && opt.disableAnimations === true;
+    document.body.classList.toggle('low-power', nextOn);
+    document.body.classList.toggle('lp-no-blur', blurOff);
+    document.body.classList.toggle('lp-no-shadow', shadowOff);
+    document.body.classList.toggle('lp-no-anim', animOff);
+    const capsChanged = prevOn !== nextOn || prevOpt.maxNotes !== opt.maxNotes || prevOpt.maxEmojis !== opt.maxEmojis;
+    if (capsChanged) {
       trimColumns();
       if (els.emojiField) {
         const cap = maxFloatEmojis();
@@ -1837,8 +1852,8 @@
     if (!overflow) { st.lastTs = 0; return; }
     const now = (typeof ts === 'number') ? ts : perfNow();
     if (!st.lastTs) { st.lastTs = now; return; }
-    /* 저사양 모드: ~30fps 로 프레임 스킵(lastTs 는 갱신하지 않아 dt 에 누적) — 같은 pos 누적기·1300ms 왕복 유지 */
-    if (state.lowPowerMode && (now - st.lastTs) < LOW_POWER_SCROLL_FRAME_MS) return;
+    /* 저사양 모드: scrollFps(기본 30 · 10~60) 간격으로 프레임 스킵(lastTs 는 갱신하지 않아 dt 에 누적) — 같은 pos 누적기·1300ms 왕복 유지 */
+    if (state.lowPowerMode && (now - st.lastTs) < lowPowerScrollFrameMs()) return;
     const dt = Math.min(0.08, Math.max(0, (now - st.lastTs) / 1000));
     st.lastTs = now;
     if (st.dragging) return; /* 사용자가 잡고 있는 동안엔 절대 싸우지 않음 */
@@ -2216,6 +2231,10 @@
     if (typeof emoji !== 'string' || !emoji) return;
     const field = els.emojiField;
     const cap = maxFloatEmojis();
+    if (cap <= 0) { /* 저사양 옵션 maxEmojis 0 = 떠오르는 이모지 숨김 */
+      while (field.firstElementChild) field.firstElementChild.remove();
+      return;
+    }
     while (field.childElementCount >= cap) field.firstElementChild.remove();
 
     const el = document.createElement('span');

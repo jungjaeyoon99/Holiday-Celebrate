@@ -162,6 +162,24 @@
     lowPowerModeToggle: $('#lowPowerModeToggle'),
     lowPowerModeText: $('#lowPowerModeText'),
 
+    /* 저사양 모드 세부 옵션 (settings/frontControls/lowPowerOptions) */
+    lowPowerOptionsPanel: $('#lowPowerOptionsPanel'),
+    lowPowerOptionsSummary: $('#lowPowerOptionsSummary'),
+    lpBlurToggle: $('#lpBlurToggle'),
+    lpBlurText: $('#lpBlurText'),
+    lpShadowToggle: $('#lpShadowToggle'),
+    lpShadowText: $('#lpShadowText'),
+    lpAnimToggle: $('#lpAnimToggle'),
+    lpAnimText: $('#lpAnimText'),
+    lpMaxNotes: $('#lpMaxNotes'),
+    lpMaxNotesOut: $('#lpMaxNotesOut'),
+    lpMaxEmojis: $('#lpMaxEmojis'),
+    lpMaxEmojisOut: $('#lpMaxEmojisOut'),
+    lpScrollFps: $('#lpScrollFps'),
+    lpScrollFpsOut: $('#lpScrollFpsOut'),
+    lpPresetDefault: $('#lpPresetDefault'),
+    lpPresetUltra: $('#lpPresetUltra'),
+
     /* 모든 화면 실시간 강제 연동 */
     forceSyncBtn: $('#forceSyncBtn'),
     forceSyncMeta: $('#forceSyncMeta'),
@@ -1094,6 +1112,72 @@
       if (els.lowPowerModeText) els.lowPowerModeText.textContent = lowPower ? '켜짐' : '꺼짐';
     }
     els.frontLockState.textContent = '음악 ' + (allowMusic ? '허용' : '차단') + ' · 배경 ' + (bgNext ? '허용' : '차단');
+    renderLowPowerOptionsSection();
+  }
+
+  /* ── 저사양 모드 세부 옵션 (settings/frontControls/lowPowerOptions · admin only) ──
+     토글은 “효과 켜짐 = ON(오른쪽·초록)” 으로 표시하고 저장 플래그는 반대로 매핑한다.
+     · 배경 흐림 ON(켜짐) = disableBlur false / OFF(꺼짐) = disableBlur true
+     · 그림자 ON = disableShadows false / OFF = disableShadows true
+     · 애니메이션 ON = disableAnimations false / OFF = disableAnimations true */
+  function lowPowerOptionsState() {
+    return HC.normalizeLowPowerOptions(state.settings.frontControls && state.settings.frontControls.lowPowerOptions);
+  }
+
+  function setLpSliderUI(input, out, value, lim, unit) {
+    const v = Math.round(HC.clamp(Number(value), lim.min, lim.max));
+    if (out) out.textContent = unit === 'fps' ? (v + ' fps') : (v + unit);
+    if (input) {
+      const pct = lim.max > lim.min ? ((v - lim.min) / (lim.max - lim.min)) * 100 : 0;
+      input.style.setProperty('--vol', pct.toFixed(1) + '%');
+    }
+  }
+
+  function lpSummaryText(o) {
+    return '흐림 ' + (o.disableBlur ? '끔' : '켬') + ' · 그림자 ' + (o.disableShadows ? '끔' : '켬') +
+      ' · 애니 ' + (o.disableAnimations ? '끔' : '켬') +
+      ' · 쪽지 ' + o.maxNotes + '개 · 이모지 ' + o.maxEmojis + '개 · ' + o.scrollFps + 'fps';
+  }
+
+  function renderLowPowerOptionsSection() {
+    const fc = state.settings.frontControls || {};
+    const lowPower = fc.lowPowerMode === true;
+    const o = HC.normalizeLowPowerOptions(fc.lowPowerOptions);
+    if (els.lowPowerOptionsPanel) els.lowPowerOptionsPanel.hidden = !lowPower;
+    const setT = function (btn, txt, on) {
+      if (!btn) return;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+      if (txt) txt.textContent = on ? '켜짐' : '꺼짐';
+    };
+    setT(els.lpBlurToggle, els.lpBlurText, o.disableBlur === false);
+    setT(els.lpShadowToggle, els.lpShadowText, o.disableShadows === false);
+    setT(els.lpAnimToggle, els.lpAnimText, o.disableAnimations === false);
+    if (els.lpMaxNotes && document.activeElement !== els.lpMaxNotes) els.lpMaxNotes.value = String(o.maxNotes);
+    if (els.lpMaxEmojis && document.activeElement !== els.lpMaxEmojis) els.lpMaxEmojis.value = String(o.maxEmojis);
+    if (els.lpScrollFps && document.activeElement !== els.lpScrollFps) els.lpScrollFps.value = String(o.scrollFps);
+    setLpSliderUI(els.lpMaxNotes, els.lpMaxNotesOut, o.maxNotes, HC.LOW_POWER_LIMITS.maxNotes, '개');
+    setLpSliderUI(els.lpMaxEmojis, els.lpMaxEmojisOut, o.maxEmojis, HC.LOW_POWER_LIMITS.maxEmojis, '개');
+    setLpSliderUI(els.lpScrollFps, els.lpScrollFpsOut, o.scrollFps, HC.LOW_POWER_LIMITS.scrollFps, 'fps');
+    if (els.lowPowerOptionsSummary) els.lowPowerOptionsSummary.textContent = lpSummaryText(o);
+  }
+
+  /* settings/frontControls/lowPowerOptions 전체(6필드)를 한 번에 저장하고 실패 시 롤백 */
+  function writeLowPowerOptions(options, okMsg) {
+    const next = HC.normalizeLowPowerOptions(options);
+    const fc = state.settings.frontControls;
+    const prev = fc.lowPowerOptions ? Object.assign({}, fc.lowPowerOptions) : null;
+    fc.lowPowerOptions = next;
+    renderLowPowerOptionsSection();
+    return state.db.ref('settings/frontControls/lowPowerOptions').set(next).then(function () {
+      if (okMsg) HC.toast(okMsg, 'ok');
+      return true;
+    }).catch(function (err) {
+      if (prev) fc.lowPowerOptions = prev; else delete fc.lowPowerOptions;
+      renderLowPowerOptionsSection();
+      HC.toast('저사양 세부 옵션 저장 실패: ' + friendlyErr(err), 'err');
+      return false;
+    });
   }
 
   /* ── 렌더: 모든 화면 실시간 강제 연동 (settings/sync) ───────────────────── */
@@ -2239,6 +2323,71 @@
         renderFrontLockSection();
         HC.toast('저사양 모드 설정 저장 실패: ' + friendlyErr(err), 'err');
       });
+    });
+
+    /* 저사양 세부 옵션 — 효과 토글 (ON=켜짐 → disable* false, OFF=꺼짐 → disable* true) */
+    if (els.lpBlurToggle) els.lpBlurToggle.addEventListener('click', function () {
+      const cur = lowPowerOptionsState();
+      const next = Object.assign({}, cur, { disableBlur: !cur.disableBlur });
+      writeLowPowerOptions(next, next.disableBlur ? '저사양 배경 흐림을 껐어요.' : '저사양에서 배경 흐림을 켰어요.');
+    });
+    if (els.lpShadowToggle) els.lpShadowToggle.addEventListener('click', function () {
+      const cur = lowPowerOptionsState();
+      const next = Object.assign({}, cur, { disableShadows: !cur.disableShadows });
+      writeLowPowerOptions(next, next.disableShadows ? '저사양 그림자를 껐어요.' : '저사양에서 그림자를 켰어요.');
+    });
+    if (els.lpAnimToggle) els.lpAnimToggle.addEventListener('click', function () {
+      const cur = lowPowerOptionsState();
+      const next = Object.assign({}, cur, { disableAnimations: !cur.disableAnimations });
+      writeLowPowerOptions(next, next.disableAnimations ? '저사양 애니메이션을 껐어요.' : '저사양에서 애니메이션을 켰어요.');
+    });
+
+    /* 저사양 세부 슬라이더 — 드래그 중 값 배지 즉시 갱신, 220ms 디바운스 저장 + change 즉시 저장 */
+    let lpSliderTimer = null;
+    let lpSliderPending = null;
+    function flushLowPowerSlider(withToast) {
+      if (lpSliderTimer) { clearTimeout(lpSliderTimer); lpSliderTimer = null; }
+      if (!lpSliderPending) return;
+      const next = lpSliderPending;
+      lpSliderPending = null;
+      writeLowPowerOptions(next, withToast ? '저사양 세부 옵션을 저장했어요.' : '');
+    }
+    function onLowPowerSliderInput(kind, saveNow) {
+      /* state 는 저장(flush)할 때낸 바꾸지 않고, 먼저 배지·요약만 즉시 갱신해 롤백 기준을 보존한다 */
+      const next = lowPowerOptionsState();
+      if (kind === 'maxNotes') {
+        next.maxNotes = Math.round(HC.clamp(Number(els.lpMaxNotes.value) || 24, HC.LOW_POWER_LIMITS.maxNotes.min, HC.LOW_POWER_LIMITS.maxNotes.max));
+        setLpSliderUI(els.lpMaxNotes, els.lpMaxNotesOut, next.maxNotes, HC.LOW_POWER_LIMITS.maxNotes, '개');
+      } else if (kind === 'maxEmojis') {
+        next.maxEmojis = Math.round(HC.clamp(Number(els.lpMaxEmojis.value), HC.LOW_POWER_LIMITS.maxEmojis.min, HC.LOW_POWER_LIMITS.maxEmojis.max));
+        setLpSliderUI(els.lpMaxEmojis, els.lpMaxEmojisOut, next.maxEmojis, HC.LOW_POWER_LIMITS.maxEmojis, '개');
+      } else if (kind === 'scrollFps') {
+        next.scrollFps = Math.round(HC.clamp(Number(els.lpScrollFps.value) || 30, HC.LOW_POWER_LIMITS.scrollFps.min, HC.LOW_POWER_LIMITS.scrollFps.max));
+        setLpSliderUI(els.lpScrollFps, els.lpScrollFpsOut, next.scrollFps, HC.LOW_POWER_LIMITS.scrollFps, 'fps');
+      }
+      if (els.lowPowerOptionsSummary) els.lowPowerOptionsSummary.textContent = lpSummaryText(next);
+      lpSliderPending = next;
+      if (lpSliderTimer) clearTimeout(lpSliderTimer);
+      if (saveNow) {
+        lpSliderTimer = null;
+        flushLowPowerSlider(true);
+      } else {
+        lpSliderTimer = setTimeout(function () { flushLowPowerSlider(true); }, 220);
+      }
+    }
+    if (els.lpMaxNotes) els.lpMaxNotes.addEventListener('input', function () { onLowPowerSliderInput('maxNotes', false); });
+    if (els.lpMaxNotes) els.lpMaxNotes.addEventListener('change', function () { onLowPowerSliderInput('maxNotes', true); });
+    if (els.lpMaxEmojis) els.lpMaxEmojis.addEventListener('input', function () { onLowPowerSliderInput('maxEmojis', false); });
+    if (els.lpMaxEmojis) els.lpMaxEmojis.addEventListener('change', function () { onLowPowerSliderInput('maxEmojis', true); });
+    if (els.lpScrollFps) els.lpScrollFps.addEventListener('input', function () { onLowPowerSliderInput('scrollFps', false); });
+    if (els.lpScrollFps) els.lpScrollFps.addEventListener('change', function () { onLowPowerSliderInput('scrollFps', true); });
+
+    /* 저사양 프리셋 — 기본 저사양 · 극저사양 (TV) */
+    if (els.lpPresetDefault) els.lpPresetDefault.addEventListener('click', function () {
+      writeLowPowerOptions(HC.DEFAULT_LOW_POWER_OPTIONS, '기본 저사양 프리셋을 적용했어요. (흐림·그림자·애니 끔 · 쪽지 24 · 이모지 6 · 30fps)');
+    });
+    if (els.lpPresetUltra) els.lpPresetUltra.addEventListener('click', function () {
+      writeLowPowerOptions(HC.LOW_POWER_PRESET_ULTRA, '극저사양(TV) 프리셋을 적용했어요. (흐림·그림자·애니 끔 · 쪽지 12 · 이모지 0 · 15fps)');
     });
 
     /* 모든 화면 실시간 강제 연동 — settings/sync.seq +1 로 모든 /front 에 신호 */

@@ -34,6 +34,28 @@
   HC.NOTE_SCROLL_SPEED_MIN = 5;
   HC.NOTE_SCROLL_SPEED_MAX = 120;
   HC.NOTE_SCROLL_SPEED_DEFAULT = 28;
+  /* 저사양 모드 세부 옵션 (settings/frontControls/lowPowerOptions) — database.rules.json 검증 범위와 동일 */
+  HC.LOW_POWER_LIMITS = Object.freeze({
+    maxNotes: Object.freeze({ min: 4, max: 60, def: 24 }),
+    maxEmojis: Object.freeze({ min: 0, max: 48, def: 6 }),
+    scrollFps: Object.freeze({ min: 10, max: 60, def: 30 }),
+  });
+  HC.DEFAULT_LOW_POWER_OPTIONS = Object.freeze({
+    disableBlur: true,
+    disableShadows: true,
+    disableAnimations: true,
+    maxNotes: 24,
+    maxEmojis: 6,
+    scrollFps: 30,
+  });
+  HC.LOW_POWER_PRESET_ULTRA = Object.freeze({
+    disableBlur: true,
+    disableShadows: true,
+    disableAnimations: true,
+    maxNotes: 12,
+    maxEmojis: 0,
+    scrollFps: 15,
+  });
 
   /* ── DOM ──────────────────────────────────────────────────────────────── */
   HC.$ = function (sel, root) { return (root || document).querySelector(sel); };
@@ -150,7 +172,10 @@
       background: { index: 0 },
       notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
       qrCode: { enabled: true },
-      frontControls: { locked: false, allowBackgroundNext: false, tvLiveSync: false, lowPowerMode: false },
+      frontControls: {
+        locked: false, allowBackgroundNext: false, tvLiveSync: false, lowPowerMode: false,
+        lowPowerOptions: HC.normalizeLowPowerOptions(null),
+      },
       sync: { seq: 0, updatedAt: 0, forceLocked: false },
     };
   };
@@ -172,6 +197,26 @@
     }
     return HC.DEFAULT_EMOJIS.slice();
   }
+
+  /* 저사양 세부 옵션 정규화 — 빠진 항목은 기본값, 숫자는 유효 범위로 반올림/clamp.
+     disable* 는 "끄기" 플래그이므로 false 일 때만 효과를 켜고, 없으면 전부 끄기(true)가 기본. */
+  HC.normalizeLowPowerOptions = function (raw) {
+    const o = raw && typeof raw === 'object' ? raw : {};
+    function intClamped(v, lim) {
+      if (v === null || v === undefined || v === '' || typeof v === 'boolean') return lim.def;
+      const n = Number(v);
+      if (!Number.isFinite(n)) return lim.def;
+      return Math.round(HC.clamp(n, lim.min, lim.max));
+    }
+    return {
+      disableBlur: o.disableBlur !== false,
+      disableShadows: o.disableShadows !== false,
+      disableAnimations: o.disableAnimations !== false,
+      maxNotes: intClamped(o.maxNotes, HC.LOW_POWER_LIMITS.maxNotes),
+      maxEmojis: intClamped(o.maxEmojis, HC.LOW_POWER_LIMITS.maxEmojis),
+      scrollFps: intClamped(o.scrollFps, HC.LOW_POWER_LIMITS.scrollFps),
+    };
+  };
 
   HC.normalizeSettings = function (raw) {
     const d = HC.defaultSettings();
@@ -239,6 +284,8 @@
         tvLiveSync: fc.tvLiveSync === true,
         /* 저사양 모드 (4GB RAM 최적화) — 없는 예전 DB 도 false 로 안전하게 호환 */
         lowPowerMode: fc.lowPowerMode === true,
+        /* 저사양 세부 옵션 — 없는 예전 DB 는 기본 저사양 값으로 안전하게 호환 */
+        lowPowerOptions: HC.normalizeLowPowerOptions(fc.lowPowerOptions),
       },
       sync: {
         seq: intOr(sy.seq, 0),

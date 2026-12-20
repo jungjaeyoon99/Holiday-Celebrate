@@ -407,112 +407,127 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 }
 
 /* ── 저사양 모드 (body.low-power · settings/frontControls/lowPowerMode === true) ──
-   4GB RAM 교실 PC·TV 최적화: backdrop-filter blur 7겹 · drop-shadow · 무한 애니메이션 ·
-   배경 크로스페이드를 끄고 가독성 좋은 단색/반투명 웜톤 배경으로 대체한다.
-   low-power 클래스가 없을 때(기본 모드)는 이 블록이 전혀 적용되지 않아 기본 모습 100% 유지. */
-body.low-power .qr-card,
-body.low-power .unlock-badge,
-body.low-power .player-dock,
-body.low-power .glass-btn,
-body.low-power .liquid-slider::-webkit-slider-runnable-track,
-body.low-power .bg-next-btn,
-body.low-power .tv-live-badge,
-body.low-power .note-bubble {
+   4GB RAM 교실 PC·TV 최적화: 세부 옵션(lowPowerOptions)에 따라 세 클래스를 독립적으로 붙인다.
+   · body.lp-no-blur   — backdrop-filter blur 7겹 + 중앙 스크림 filter: blur(6px) 제거, 유리면을 단색/반투명 웜톤으로 교체
+   · body.lp-no-shadow — box-shadow · text-shadow · 이모지 drop-shadow 제거
+   · body.lp-no-anim   — npEq · badgePulse · bubblePop/bubbleOut/settle-in 정지, 배경 크로스페이드 끄기(will-change: auto), 호버 모션 정지
+   세 클래스가 하나도 없을 때(기본 모드 · lowPowerMode false)는 이 블록이 전혀 적용되지 않아 기본 모습 100% 유지. */
+
+/* ── 1) 배경 흐림 끄기 (body.lp-no-blur) ─────────────────────────────────── */
+body.lp-no-blur .qr-card,
+body.lp-no-blur .unlock-badge,
+body.lp-no-blur .player-dock,
+body.lp-no-blur .glass-btn,
+body.lp-no-blur .bg-next-btn,
+body.lp-no-blur .tv-live-badge,
+body.lp-no-blur .note-bubble {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 슬라이더 트랙은 벤더 프리픽스 선택자가 섞이면 다른 브라우저에서 규칙 전체가 무효가 되므로 따로 둔다 */
+body.lp-no-blur .liquid-slider::-webkit-slider-runnable-track {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 /* 1) 학생 페이지 QR 카드 */
-body.low-power .qr-card {
+body.lp-no-blur .qr-card {
   background: rgba(46, 30, 18, 0.94);
   border-color: rgba(255, 226, 190, 0.45);
-  box-shadow: none;
 }
-body.low-power .qr-box { box-shadow: none; }
-body.low-power .qr-caption { text-shadow: none; }
 /* 2) 화면 눌러 시작 배지 */
-body.low-power .unlock-badge {
+body.lp-no-blur .unlock-badge {
   background: rgba(38, 27, 18, 0.9);
-  box-shadow: none;
-  animation: none !important;
 }
 /* 3) 하단 플레이어 독 */
-body.low-power .player-dock {
+body.lp-no-blur .player-dock {
   background: rgba(38, 27, 18, 0.94);
   border-color: rgba(255, 226, 190, 0.4);
-  box-shadow: none;
 }
-body.low-power .pd-title { text-shadow: none; }
-body.low-power .pd-sub { color: rgba(255, 244, 230, 0.88); }
+body.lp-no-blur .pd-sub { color: rgba(255, 244, 230, 0.88); }
 /* 4) 플레이어 독 버튼 */
-body.low-power .glass-btn {
+body.lp-no-blur .glass-btn {
   background: rgba(70, 50, 34, 0.96);
   border-color: rgba(255, 226, 190, 0.45);
-  box-shadow: none;
 }
-body.low-power .glass-btn:hover { transform: none; background: rgba(88, 64, 44, 0.98); }
-body.low-power .glass-btn:active { transform: none; }
-body.low-power .glass-btn.primary {
+body.lp-no-blur .glass-btn:hover { background: rgba(88, 64, 44, 0.98); }
+body.lp-no-blur .glass-btn.primary {
   color: #2a1a0d;
   background: #fff4e3;
   border-color: #fff4e3;
-  box-shadow: none;
 }
-body.low-power .sync-btn {
-  background: #fff4e3;
-  box-shadow: none;
-}
-body.low-power .sync-btn:hover { transform: none; background: #fff; }
-body.low-power .sync-btn:active { transform: none; }
+body.lp-no-blur .sync-btn { background: #fff4e3; }
+body.lp-no-blur .sync-btn:hover { background: #fff; }
 /* 5) 볼륨 슬라이더 */
-body.low-power .liquid-slider::-webkit-slider-runnable-track {
+body.lp-no-blur .liquid-slider::-webkit-slider-runnable-track {
   background:
     linear-gradient(90deg, #fff4e3 0%, #ffe6c4 var(--vol), rgba(255, 255, 255, 0.24) var(--vol), rgba(255, 255, 255, 0.16) 100%);
-  box-shadow: none;
 }
-body.low-power .liquid-slider::-webkit-slider-thumb {
-  background: #fff4e3;
-  box-shadow: none;
-}
-body.low-power .liquid-slider::-moz-range-track { box-shadow: none; }
-body.low-power .liquid-slider::-moz-range-progress { background: #fff4e3; }
-body.low-power .liquid-slider::-moz-range-thumb { background: #fff4e3; box-shadow: none; }
+body.lp-no-blur .liquid-slider::-webkit-slider-thumb { background: #fff4e3; }
+body.lp-no-blur .liquid-slider::-moz-range-progress { background: #fff4e3; }
+body.lp-no-blur .liquid-slider::-moz-range-thumb { background: #fff4e3; }
 /* 6) 다음 배경 버튼 */
-body.low-power .bg-next-btn {
+body.lp-no-blur .bg-next-btn {
   background: rgba(38, 27, 18, 0.94);
   border-color: rgba(255, 226, 190, 0.4);
-  box-shadow: none;
-  text-shadow: none;
 }
-body.low-power .bg-next-btn:hover { background: rgba(54, 39, 26, 0.96); transform: none; }
-body.low-power .bg-next-btn:active { transform: none; }
+body.lp-no-blur .bg-next-btn:hover { background: rgba(54, 39, 26, 0.96); }
 /* 7) TV 실시간 연동 배지 */
-body.low-power .tv-live-badge {
-  background: rgba(38, 27, 18, 0.9);
-  box-shadow: none;
-  text-shadow: none;
-}
+body.lp-no-blur .tv-live-badge { background: rgba(38, 27, 18, 0.9); }
 /* 중앙 현재 곡: blur 스크림 필터 제거 (라디얼 그라데이션 스크림은 유지) */
-body.low-power .front-center::before { filter: none !important; }
-body.low-power .np-title,
-body.low-power .np-kicker,
-body.low-power .np-artist { text-shadow: none; }
-/* 이퀄라이저·펄스·말풍선 무한/변형 애니메이션 정지 */
-body.low-power .np-eq span { animation: none !important; box-shadow: none; }
-body.low-power .note-bubble.pop-in,
-body.low-power .note-bubble.settle-in,
-body.low-power .note-bubble.leaving { animation: none !important; }
-/* 학생 메모 말풍선: 그림자 제거 · 따뜻한 단색 배경(가독성 ↑) */
-body.low-power .note-bubble {
+body.lp-no-blur .front-center::before { filter: none !important; }
+/* 학생 메모 말풍선: 따뜻한 단색 배경(가독성 ↑) */
+body.lp-no-blur .note-bubble {
   background: #fff8ee;
   border-color: #f3e6d4;
-  box-shadow: none;
 }
-body.low-power .note-bubble::after {
+body.lp-no-blur .note-bubble::after {
   background: #fff8ee;
   border-color: #f3e6d4;
-  box-shadow: none;
 }
+
+/* ── 2) 그림자 끄기 (body.lp-no-shadow) ──────────────────────────────────── */
+body.lp-no-shadow .qr-card,
+body.lp-no-shadow .qr-box,
+body.lp-no-shadow .unlock-badge,
+body.lp-no-shadow .player-dock,
+body.lp-no-shadow .glass-btn,
+body.lp-no-shadow .sync-btn,
+body.lp-no-shadow .bg-next-btn,
+body.lp-no-shadow .tv-live-badge,
+body.lp-no-shadow .note-bubble,
+body.lp-no-shadow .note-bubble::after {
+  box-shadow: none !important;
+}
+/* 벤더 프리픽스 슬라이더 선택자는 규칙을 따로 분리 (Chromium 이 -moz- 를 만나면 목록 전체를 버림) */
+body.lp-no-shadow .liquid-slider::-webkit-slider-runnable-track,
+body.lp-no-shadow .liquid-slider::-webkit-slider-thumb { box-shadow: none !important; }
+body.lp-no-shadow .liquid-slider::-moz-range-track,
+body.lp-no-shadow .liquid-slider::-moz-range-thumb { box-shadow: none !important; }
+body.lp-no-shadow .qr-caption,
+body.lp-no-shadow .pd-title,
+body.lp-no-shadow .bg-next-btn,
+body.lp-no-shadow .tv-live-badge,
+body.lp-no-shadow .np-title,
+body.lp-no-shadow .np-kicker,
+body.lp-no-shadow .np-artist {
+  text-shadow: none !important;
+}
+body.lp-no-shadow .np-eq span { box-shadow: none; }
 /* 떠오르는 이모지 drop-shadow 제거 */
-body.low-power .float-emoji { filter: none !important; }
+body.lp-no-shadow .float-emoji { filter: none !important; }
+
+/* ── 3) 애니메이션 끄기 (body.lp-no-anim) ────────────────────────────────── */
+body.lp-no-anim .unlock-badge { animation: none !important; }
+body.lp-no-anim .np-eq span { animation: none !important; }
+body.lp-no-anim .note-bubble.pop-in,
+body.lp-no-anim .note-bubble.settle-in,
+body.lp-no-anim .note-bubble.leaving { animation: none !important; }
 /* 배경 크로스페이드 전환 끄기 (즉시 교체 · will-change 해제) */
-body.low-power .bg-layer { transition: none !important; will-change: auto !important; }
+body.lp-no-anim .bg-layer { transition: none !important; will-change: auto !important; }
+/* 호버·누름 모션 정지 */
+body.lp-no-anim .glass-btn:hover,
+body.lp-no-anim .glass-btn:active,
+body.lp-no-anim .sync-btn:hover,
+body.lp-no-anim .sync-btn:active,
+body.lp-no-anim .bg-next-btn:hover,
+body.lp-no-anim .bg-next-btn:active { transform: none; }

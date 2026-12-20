@@ -9,8 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-<link rel="stylesheet" href="../css/base.css?v=20261220e" />
-<link rel="stylesheet" href="../css/admin.css?v=20261220e" />
+<link rel="stylesheet" href="../css/base.css?v=20261220f" />
+<link rel="stylesheet" href="../css/admin.css?v=20261220f" />
 </head>
 <body class="admin-page">
 
@@ -314,6 +314,56 @@
         </div>
         <p class="hint admin-only" id="lowPowerModeHint">켜면 무거운 <b>배경 흐림(blur)</b> · <b>그림자</b> · <b>이퀄라이저·펄스 애니메이션</b>을 끄고 동시에 표시하는 <b>이모지(최대 6개)</b> · <b>쪽지(최대 24개)</b>를 줄여 <b>4GB RAM</b> 교실 PC·TV에서도 <code>/front</code>가 부드럽게 동작해요. 기본 모습과 기능은 그대로예요.</p>
 
+        <!-- 저사양 모드 세부 옵션 (admin only · lowPowerMode ON 일 때만 펼침) -->
+        <div class="lp-options-panel admin-only" id="lowPowerOptionsPanel" hidden>
+          <div class="lp-options-head">
+            <span class="lp-options-title">⚡ 저사양 세부 옵션</span>
+            <span class="lp-options-summary" id="lowPowerOptionsSummary">—</span>
+          </div>
+          <p class="hint">저사양 모드가 켜져 있을 때 <code>/front</code>에 적용돼요. 토글은 <b>켜짐</b> = 효과 사용, <b>꺼짐</b> = 효과를 꺼서 더 가볍게 동작해요.</p>
+          <div class="lp-toggle-grid">
+            <div class="lp-toggle-row">
+              <span class="ns-label" id="lpBlurLabel">배경 흐림 (blur)</span>
+              <button class="toggle-btn" id="lpBlurToggle" type="button" aria-pressed="false" aria-labelledby="lpBlurLabel lpBlurText">
+                <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="lpBlurText">꺼짐</span>
+              </button>
+            </div>
+            <div class="lp-toggle-row">
+              <span class="ns-label" id="lpShadowLabel">그림자 (shadow)</span>
+              <button class="toggle-btn" id="lpShadowToggle" type="button" aria-pressed="false" aria-labelledby="lpShadowLabel lpShadowText">
+                <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="lpShadowText">꺼짐</span>
+              </button>
+            </div>
+            <div class="lp-toggle-row">
+              <span class="ns-label" id="lpAnimLabel">애니메이션</span>
+              <button class="toggle-btn" id="lpAnimToggle" type="button" aria-pressed="false" aria-labelledby="lpAnimLabel lpAnimText">
+                <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="lpAnimText">꺼짐</span>
+              </button>
+            </div>
+          </div>
+          <div class="lp-slider-grid">
+            <label class="field lp-slider-field">
+              <span>최대 쪽지 수 <b id="lpMaxNotesOut">24개</b></span>
+              <input type="range" id="lpMaxNotes" class="vol-slider" min="4" max="60" step="1" value="24" aria-label="최대 쪽지 수 (4 ~ 60개)" />
+              <div class="speed-scale"><span>4개</span><span>60개</span></div>
+            </label>
+            <label class="field lp-slider-field">
+              <span>최대 동시 이모지 <small>0 = 숨김</small> <b id="lpMaxEmojisOut">6개</b></span>
+              <input type="range" id="lpMaxEmojis" class="vol-slider" min="0" max="48" step="1" value="6" aria-label="최대 동시 이모지 (0 ~ 48개, 0 = 숨김)" />
+              <div class="speed-scale"><span>0 (숨김)</span><span>48개</span></div>
+            </label>
+            <label class="field lp-slider-field">
+              <span>자동 스크롤 FPS <b id="lpScrollFpsOut">30 fps</b></span>
+              <input type="range" id="lpScrollFps" class="vol-slider" min="10" max="60" step="1" value="30" aria-label="자동 스크롤 FPS (10 ~ 60)" />
+              <div class="speed-scale"><span>10 fps</span><span>60 fps</span></div>
+            </label>
+          </div>
+          <div class="lp-preset-row">
+            <button class="btn ghost sm" id="lpPresetDefault" type="button">기본 저사양</button>
+            <button class="btn ghost sm" id="lpPresetUltra" type="button">극저사양 (TV)</button>
+          </div>
+        </div>
+
         <!-- 모든 전자칠판을 지금 서버 설정 상태로 즉시 되돌리는 강제 실시간 연동 -->
         <div class="force-sync-panel" id="forceSyncPanel">
           <div class="force-sync-head">
@@ -527,7 +577,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script src="../js/common.js?v=20261220e"></script>
-<script src="../js/admin.js?v=20261220e"></script>
+<script src="../js/common.js?v=20261220f"></script>
+<script src="../js/admin.js?v=20261220f"></script>
 </body>
 </html>

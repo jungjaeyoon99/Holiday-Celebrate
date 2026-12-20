@@ -36,6 +36,7 @@
 - **git 태그 `backup-before-roles-subadmin-tv-20261220`** → subadmin·tv 역할 추가 직전 `main` 커밋 `94c2ce9`.
 - **git 태그 `backup-before-remove-track27-20261220`** → 구 27번 곡 제거·51곡 재번호·규칙 wrap `51→50` 직전 `main` 커밋 `83a7464`.
 - **git 태그 `backup-before-lowpower-20261220`** → 저사양 모드(4GB RAM 최적화) 추가 직전 `main` 커밋 `ad81f1a`.
+- **git 태그 `backup-before-lowpower-detail-20261220`** → 저사양 모드 세부 옵션(blur·그림자·애니·수량·FPS) 추가 직전 `main` 커밋 `9cee9a6`.
 - 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
 - 되돌리기: `git checkout <태그>` 또는 `git reset --hard <태그>`
 
@@ -152,7 +153,7 @@
   - 내용은 학생 페이지 주소(`new URL('../', location.href)` → 배포 시 `https://hc.jjy0205.site/`)이고, **`js/qrcode-generator.js`(MIT, 로컬 번들)** 로 SVG 를 직접 생성해 외부 CDN·이미지에 의존하지 않습니다
   - 캡션 `쪽지·이모지 보내기` + 작은 주소 표시, 쪽지 열·중앙 곡명·하단 플레이어와 겹치지 않는 자리에 배치 (모바일은 더 작게)
 - **떠오르는 이모지**: `emojis/{시즌}` 에 새로 추가된 이모지가 화면 아래에서 위로 살랑이며 떠오르며 사라짐 (최대 48개 동시)
-- **⚡ 저사양 모드** (`settings/frontControls.lowPowerMode === true`, admin 전용 토글): `/front` 에 `body.low-power` 가 붙어 7겹 `backdrop-filter: blur()` 레이어를 모두 `none` 으로 끄고 플레이어 독·QR 카드·버튼·말풍선을 그림자 없는 단색/반투명 웜톤 배경으로 바꿉니다. `filter: blur(6px)`·이모지 `drop-shadow`·`npEq`/`badgePulse` 무한 애니메이션·`bubblePop`/`bubbleOut` 변형·배경 크로스페이드(`will-change: auto`)도 끄고, 동시 표시 쪽지를 **24개**(기본 60) · 떠오르는 이모지를 **6개**(기본 48)로 제한하며, 쪽지 자동 스크롤은 ~30fps(33ms 미만 프레임 스킵)로 같은 `pos` 누적기·끝 1.3초 멈춤을 유지합니다. `false`/키 없음이면 기본 모습과 동작이 100% 그대로입니다
+- **⚡ 저사양 모드** (`settings/frontControls.lowPowerMode === true`, admin 전용 토글 + `lowPowerOptions` 세부 옵션): `/front` 에 `body.low-power` 가 붙고, 세부 옵션에 따라 `body.lp-no-blur` · `body.lp-no-shadow` · `body.lp-no-anim` 세 클래스를 **독립적으로** 붙입니다(기본값은 셋 다 끔 = `disableBlur`/`disableShadows`/`disableAnimations: true`). `lp-no-blur` 는 7겹 `backdrop-filter: blur()` 레이어와 중앙 스크림 `filter: blur(6px)` 를 모두 `none` 으로 끄고 플레이어 독·QR 카드·버튼·말풍선을 단색/반투명 웜톤 배경으로 바꿉니다. `lp-no-shadow` 는 `box-shadow`·`text-shadow`·이모지 `drop-shadow` 를 끄고, `lp-no-anim` 은 `npEq`/`badgePulse` 무한 애니메이션·`bubblePop`/`bubbleOut`/`settle-in` 변형·배경 크로스페이드(`will-change: auto`)·호버 모션을 끕니다. 동시 표시 쪽지 `maxNotes`(4~60, 기본 **24** · 기본 모드 60) · 떠오르는 이모지 `maxEmojis`(0~48, 기본 **6** · 기본 모드 48 · **0 = 숨김**) · 쪽지 자동 스크롤 `scrollFps`(10~60, 기본 **30** → `1000/scrollFps` ms 프레임 간격, 같은 `pos` 누적기·끝 1.3초 멈춤 유지)를 적용합니다. `lowPowerMode === false`/키 없음이면 `lp-no-*` 클래스를 모두 제거하고 기본 모습·상한·60fps 가 100% 그대로입니다
 - **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
   - **전자칠판은 Firebase `settings/*` 에 쓰지 않습니다** (관리자로 로그인돼 있어도 · 토글이 허용이어도): 버튼·음량·다음 배경은 모두 **이 화면에서만** 로컬로 동작하며 서버 설정은 바뀌지 않습니다. **유일한 예외**는 실시간 연동 중 곡이 끝났을 때의 **서버 자동 다음 곡**(`settings/player` 의 `trackIndex`·`startedAt`·`trackDurationMs`·`updatedAt`·`lastAdvanceBy:'auto'` 만, 규칙의 시간·다음 곡·불변 필드 검증을 통과할 때만)입니다
   - **실시간 연동 버튼** (음량 슬라이더 오른쪽): 로컬 상태(`trackIndex`/`isPlaying`/`volume` + 배경 `bgIndex`)가 서버 `settings` 와 **이미 맞춰져 있으면 버튼을 숨기고**, 달라졌을 때만 컴팩트한 **`실시간 연동`** 버튼을 표시합니다. 누르면 로컬 조절을 모두 지우고 서버의 현재 트랙·재생 상태·음량·배경으로 즉시 맞추며 버튼이 사라집니다. 관리자가 `settings/player`·`settings/background` 를 바꾸면 그 값이 바로 반영됩니다
@@ -190,6 +191,7 @@
      - 두 토글 모두 **전자칠판에서만 로컬로** 동작하며 서버 `settings/player`·`settings/background` 는 바뀌지 않음. 안내 문구: “허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.” (둘 다 실시간 동기화 + 토스트 피드백, 서로 독립적으로 동작)
      - **🔄 모든 화면 실시간 강제 연동** — 같은 카드 안 큰 빨간 버튼으로, 누르면 `settings/sync` 에 `{ seq: 기존+1, updatedAt: ServerValue.TIMESTAMP, forceLocked: 현재값 }` 를 저장해 열려 있는 모든 `/front` 를 즉시 서버 상태로 되돌림. 카드에 `마지막 강제 연동: 날짜 (방금 전) · 신호 #n` 표시, 토스트 `모든 전자칠판에 강제 실시간 연동 신호를 보냈어요.`
      - **⚡ 저사양 모드 (4GB RAM · TV 최적화)** — 같은 카드 안 admin 전용 토글(ON `켜짐` 오른쪽·초록 / OFF `꺼짐` 왼쪽·회색) → `settings/frontControls.lowPowerMode = true/false` 저장 (`subadmin`·`tv` 에게는 숨김 · 규칙도 admin 전용). 켜면 `/front` 의 무거운 blur·그림자·애니메이션을 끄고 동시 이모지·쪽지 수를 줄여 4GB RAM 교실 PC·TV에서도 부드럽게 동작합니다
+       - **세부 옵션 패널 `#lowPowerOptionsPanel`** (admin only · `lowPowerMode` ON 일 때만 펼침, OFF 면 접힘 · `settings/frontControls/lowPowerOptions` 저장) — 토글 3개(**배경 흐림 (blur)** · **그림자 (shadow)** · **애니메이션**, ON `켜짐`=효과 켜기 / OFF `꺼짐`=효과 끄기 → `disableBlur`/`disableShadows`/`disableAnimations` 에 반대로 매핑) · 슬라이더 3개(**최대 쪽지 수** 4~60개 기본 24 · **최대 동시 이모지** 0~48개 기본 6, 0 = 숨김 · **자동 스크롤 FPS** 10~60 기본 30) + 실시간 값 배지 · 프리셋 2개(**기본 저사양** 24/6/30 · **극저사양 (TV)** 12/0/15, 셋 다 효과 끔) · 저장 토스트 + 실패 시 롤백
      - **🔒 강제 실시간 연동 고정** — 같은 패널 안 토글(ON `고정됨` 오른쪽·초록 / OFF `해제됨` 왼쪽·회색). 켜면 `settings/sync` 에 `{ forceLocked: true, seq: 기존+1, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 모든 `/front` 를 즉시 서버 상태로 강제 고정(곡·재생·음량·모드·배경 로컬 변경 불가, 독·다음 배경·실시간 연동 버튼 숨김). 끄면 `{ forceLocked: false, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 기존 `frontControls` 허용 설정대로 복귀. 안내 문구: “켜면 모든 전자칠판이 서버 상태에 강제로 고정되어 음악·볼륨·배경을 로컬에서 바꿀 수 없어요 (끄면 기존 허용 설정대로 돌아가요).”
   - **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
   - **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
@@ -197,7 +199,7 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220e` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220f` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 - **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
 
 | 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
@@ -205,7 +207,7 @@
 | `settings/player` 제어 (재생·곡·음량·모드) | ✕ (시간 검증된 `auto` 다음 곡만) | ✕ (시간 검증된 `auto` 다음 곡만) | ○ 단, `lastAdvanceBy:'tv'` · 같은 곡/±1/50↔0 만 · `mode`·`embed*` 변경 불가 | ○ `lastAdvanceBy:'subadmin'` · 완전한 13필드 모양 · `updatedAt===now` | ○ |
 | `settings/background` | ✕ | ✕ | ○ (`tvLiveSync===true` 일 때) | ○ | ○ |
 | `settings/sync` 강제 연동 (`seq+1`) | ✕ | ✕ | ✕ | ○ (`forceLocked` 변경 불가) | ○ (`forceLocked` 포함) |
-| `settings/frontControls` (`locked`·`allowBackgroundNext`·`tvLiveSync`·`lowPowerMode`) | ✕ | ✕ | ✕ | ✕ | ○ |
+| `settings/frontControls` (`locked`·`allowBackgroundNext`·`tvLiveSync`·`lowPowerMode`·`lowPowerOptions`) | ✕ | ✕ | ✕ | ✕ | ○ |
 | `settings/season`·`allowedEmojis`·`limits`·`notesScroll`·`qrCode` | ✕ | ✕ | ✕ | ✕ | ○ |
 | 쪽지 작성(guest append) | ○ | ○ | ○ | ○ | ○ |
 | 쪽지 삭제(소프트 삭제) | ✕ | ✕ | ✕ | ○ (본문·작성자 수정 불가 · `deletedAt===now` · `deletedBy===auth.uid`) | ○ (편집·복구 포함) |
@@ -238,7 +240,8 @@
     "background": { "index": 0, "updatedAt": 1766... },
     "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
     "qrCode": { "enabled": true },                       // 전자칠판에 학생 페이지 QR 표시
-    "frontControls": { "locked": false, "allowBackgroundNext": false, "tvLiveSync": false, "lowPowerMode": false },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 / TV 실시간 연동 허용 / 저사양 모드 (admin 전용)
+    "frontControls": { "locked": false, "allowBackgroundNext": false, "tvLiveSync": false, "lowPowerMode": false,
+                      "lowPowerOptions": { "disableBlur": true, "disableShadows": true, "disableAnimations": true, "maxNotes": 24, "maxEmojis": 6, "scrollFps": 30 } },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 / TV 실시간 연동 허용 / 저사양 모드 + 세부 옵션 (admin 전용 · lowPowerOptions 는 선택)
     "sync": { "seq": 0, "updatedAt": 0, "forceLocked": false }  // 강제 실시간 연동 신호·고정 (admin 전용 · subadmin 은 seq+1 트리거만 가능)
   },
   "notes/{시즌}/{noteId}": {
@@ -389,6 +392,14 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - **저사양 모드(4GB RAM 최적화) 추가**: `settings/frontControls.lowPowerMode` boolean(선택 · 없으면 `false`, admin 전용 쓰기 · `$other:false` 유지) · admin `🎛 전자칠판 조작 권한` 카드에 `저사양 모드 (4GB RAM · TV 최적화)` 토글(`켜짐`/`꺼짐`, `subadmin`·`tv` 숨김) · `/front` `body.low-power` 로 blur 7겹·그림자·blur(6px)·이모지 drop-shadow·`npEq`/`badgePulse`/`bubblePop`/`bubbleOut`·배경 크로스페이드 정지 + 쪽지 24개·이모지 6개 상한 + 자동 스크롤 33ms 프레임 스킵(같은 `pos` 누적기·1.3초 멈춤 유지) · 기본 모드(`false`/키 없음)는 시각·동작 100% 동일
   - **검증**: `scratch/hc-test/check_rules.js` **1945개 통과** (저사양 모드 규칙 35개 추가: admin true/false 허용 · 레거시 `frontControls` 호환 · boolean 외 거부 · `subadmin`/`tv`/`user`/`guest` 거부 · static AST 오류 0 · escalation 0) · `scratch/hc-test/run_ui_tests.py` **919개 통과** (신규 46개: admin 토글 ON/OFF DB 쓰기 · `subadmin` 숨김 · `/front` blur none·웜톤 배경·animation none·이모지 6/쪽지 24 상한·저사양 자동 스크롤 왕복·실시간 on/off·기본 모드 회귀 0 · 콘솔 오류 0) · 리뷰 스크린샷 `downloads/hc-preview-admin-lowpower-toggle.png` · `downloads/hc-preview-front-lowpower.png` · `node --check` 전체 JS · JSON 검증 통과
   - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 `lowPowerMode` 저장이 허용됩니다(게시 전에는 admin 토글이 규칙에서 거절되며 UI 는 rollback).
+- 2026-12-20 라운드 8 (`backup-before-lowpower-detail-20261220` = `9cee9a6` 이후 · `?v=20261220f`):
+  - **저사양 모드 세부 옵션 추가**: `settings/frontControls.lowPowerOptions` (선택 object · admin 전용 쓰기 · `$other:false` 유지 · 없으면 기본값 호환) — `disableBlur`/`disableShadows`/`disableAnimations` boolean(기본 `true`=끔) · `maxNotes` 정수 4~60(기본 24) · `maxEmojis` 정수 0~48(기본 6, 0=숨김) · `scrollFps` 정수 10~60(기본 30) · 모든 값 strict `isNumber() && >= && <= && % 1 === 0` · `!x.val()`/`numChildren()` 0
+  - `js/common.js`: `HC.DEFAULT_LOW_POWER_OPTIONS` · `HC.LOW_POWER_PRESET_ULTRA` · `HC.LOW_POWER_LIMITS` · `HC.normalizeLowPowerOptions()` (숫자 clamp·반올림, 빠진 값 기본값) → `normalizeSettings().frontControls.lowPowerOptions`
+  - admin `🎛 전자칠판 조작 권한` 카드의 `저사양 모드` 바로 아래 `#lowPowerOptionsPanel`(admin only · `lowPowerMode` ON 일 때만 펼침) — 토글 3(`배경 흐림 (blur)`/`그림자 (shadow)`/`애니메이션`, ON `켜짐`=효과 켜짐) · 슬라이더 3(`최대 쪽지 수`/`최대 동시 이모지`/`자동 스크롤 FPS`, 실시간 배지 · 220ms 디바운스 + `change` 즉시 저장) · 프리셋 2(`기본 저사양` 24/6/30 · `극저사양 (TV)` 12/0/15) · 토스트 + 실패 시 롤백
+  - `css/front.css`: `body.low-power` 는 표시용으로만 두고 시각 규칙을 `body.lp-no-blur`(blur 7겹 + 스크림 blur(6px) + 웜톤 단색 배경) · `body.lp-no-shadow`(box-shadow·text-shadow·drop-shadow) · `body.lp-no-anim`(npEq·badgePulse·bubblePop/Out/settle-in·배경 크로스페이드·호버 모션) 세 클래스로 분리(벤더 프리픽스 슬라이더 선택자는 규칙 분리) → 단일 항목만 켜고 꺼도 정확히 반영 · 기본 모드(`false`)는 100% 그대로
+  - `js/front.js`: `lowPowerMode` true 일 때 `lowPowerOptions` 로 `lp-no-*` 클래스·`maxNotes`·`maxEmojis`(0=숨김)·`scrollFps`(`1000/scrollFps` ms 프레임 간격) 즉시 반영, `false` 면 클래스 제거 + 기본 상한(60·48)·60fps 복원
+  - **검증**: `scratch/hc-test/check_rules.js` **2052개 통과** (lowPowerOptions 107개 추가: 구조 · admin 작성/범위 경계 maxNotes 3/4/60/61 · maxEmojis -1/0/48/49 · scrollFps 9/10/60/61 · 정수/타입 거부 · `$other` · 레거시 호환 · subadmin/tv/user/guest 거부 · static AST 오류 0 · escalation 0) · `scratch/hc-test/run_ui_tests.py` **974개 통과** (신규 55개: 개별 blur/shadow/anim 독립 반영 · maxNotes 24→8→30 · maxEmojis 6→0→12 · scrollFps 10/30/60 cadence · 프리셋 2개 · 롤백 · `subadmin` 패널 숨김 · `lowPowerMode:false` 기본 모습·기본 상한 회귀 0 · 콘솔 오류 0) · 리뷰 스크린샷 `downloads/hc-preview-admin-lowpower-detail.png` · `downloads/hc-preview-front-lowpower-detail.png` · `node --check` 전체 JS · JSON 검증 통과
+  - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 `lowPowerOptions` 저장이 허용됩니다(게시 전에는 세부 옵션 저장이 규칙에서 거절되며 UI 는 rollback).
 
 ---
 
