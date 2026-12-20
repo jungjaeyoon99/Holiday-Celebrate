@@ -405,3 +405,114 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 @media (max-width: 640px) {
   .tv-live-badge { top: 12px; font-size: 10.5px; padding: 4px 9px; }
 }
+
+/* ── 저사양 모드 (body.low-power · settings/frontControls/lowPowerMode === true) ──
+   4GB RAM 교실 PC·TV 최적화: backdrop-filter blur 7겹 · drop-shadow · 무한 애니메이션 ·
+   배경 크로스페이드를 끄고 가독성 좋은 단색/반투명 웜톤 배경으로 대체한다.
+   low-power 클래스가 없을 때(기본 모드)는 이 블록이 전혀 적용되지 않아 기본 모습 100% 유지. */
+body.low-power .qr-card,
+body.low-power .unlock-badge,
+body.low-power .player-dock,
+body.low-power .glass-btn,
+body.low-power .liquid-slider::-webkit-slider-runnable-track,
+body.low-power .bg-next-btn,
+body.low-power .tv-live-badge,
+body.low-power .note-bubble {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+/* 1) 학생 페이지 QR 카드 */
+body.low-power .qr-card {
+  background: rgba(46, 30, 18, 0.94);
+  border-color: rgba(255, 226, 190, 0.45);
+  box-shadow: none;
+}
+body.low-power .qr-box { box-shadow: none; }
+body.low-power .qr-caption { text-shadow: none; }
+/* 2) 화면 눌러 시작 배지 */
+body.low-power .unlock-badge {
+  background: rgba(38, 27, 18, 0.9);
+  box-shadow: none;
+  animation: none !important;
+}
+/* 3) 하단 플레이어 독 */
+body.low-power .player-dock {
+  background: rgba(38, 27, 18, 0.94);
+  border-color: rgba(255, 226, 190, 0.4);
+  box-shadow: none;
+}
+body.low-power .pd-title { text-shadow: none; }
+body.low-power .pd-sub { color: rgba(255, 244, 230, 0.88); }
+/* 4) 플레이어 독 버튼 */
+body.low-power .glass-btn {
+  background: rgba(70, 50, 34, 0.96);
+  border-color: rgba(255, 226, 190, 0.45);
+  box-shadow: none;
+}
+body.low-power .glass-btn:hover { transform: none; background: rgba(88, 64, 44, 0.98); }
+body.low-power .glass-btn:active { transform: none; }
+body.low-power .glass-btn.primary {
+  color: #2a1a0d;
+  background: #fff4e3;
+  border-color: #fff4e3;
+  box-shadow: none;
+}
+body.low-power .sync-btn {
+  background: #fff4e3;
+  box-shadow: none;
+}
+body.low-power .sync-btn:hover { transform: none; background: #fff; }
+body.low-power .sync-btn:active { transform: none; }
+/* 5) 볼륨 슬라이더 */
+body.low-power .liquid-slider::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(90deg, #fff4e3 0%, #ffe6c4 var(--vol), rgba(255, 255, 255, 0.24) var(--vol), rgba(255, 255, 255, 0.16) 100%);
+  box-shadow: none;
+}
+body.low-power .liquid-slider::-webkit-slider-thumb {
+  background: #fff4e3;
+  box-shadow: none;
+}
+body.low-power .liquid-slider::-moz-range-track { box-shadow: none; }
+body.low-power .liquid-slider::-moz-range-progress { background: #fff4e3; }
+body.low-power .liquid-slider::-moz-range-thumb { background: #fff4e3; box-shadow: none; }
+/* 6) 다음 배경 버튼 */
+body.low-power .bg-next-btn {
+  background: rgba(38, 27, 18, 0.94);
+  border-color: rgba(255, 226, 190, 0.4);
+  box-shadow: none;
+  text-shadow: none;
+}
+body.low-power .bg-next-btn:hover { background: rgba(54, 39, 26, 0.96); transform: none; }
+body.low-power .bg-next-btn:active { transform: none; }
+/* 7) TV 실시간 연동 배지 */
+body.low-power .tv-live-badge {
+  background: rgba(38, 27, 18, 0.9);
+  box-shadow: none;
+  text-shadow: none;
+}
+/* 중앙 현재 곡: blur 스크림 필터 제거 (라디얼 그라데이션 스크림은 유지) */
+body.low-power .front-center::before { filter: none !important; }
+body.low-power .np-title,
+body.low-power .np-kicker,
+body.low-power .np-artist { text-shadow: none; }
+/* 이퀄라이저·펄스·말풍선 무한/변형 애니메이션 정지 */
+body.low-power .np-eq span { animation: none !important; box-shadow: none; }
+body.low-power .note-bubble.pop-in,
+body.low-power .note-bubble.settle-in,
+body.low-power .note-bubble.leaving { animation: none !important; }
+/* 학생 메모 말풍선: 그림자 제거 · 따뜻한 단색 배경(가독성 ↑) */
+body.low-power .note-bubble {
+  background: #fff8ee;
+  border-color: #f3e6d4;
+  box-shadow: none;
+}
+body.low-power .note-bubble::after {
+  background: #fff8ee;
+  border-color: #f3e6d4;
+  box-shadow: none;
+}
+/* 떠오르는 이모지 drop-shadow 제거 */
+body.low-power .float-emoji { filter: none !important; }
+/* 배경 크로스페이드 전환 끄기 (즉시 교체 · will-change 해제) */
+body.low-power .bg-layer { transition: none !important; will-change: auto !important; }

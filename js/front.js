@@ -66,6 +66,10 @@
 
   const NOTES_QUERY_LIMIT = 120;  /* DB 에서 읽어오는 최근 메모 수 */
   const MAX_ACTIVE_NOTES = 60;    /* 전자칠판에 동시에 표시하는 활성 메모 상한 (스크롤 가능) */
+  const MAX_ACTIVE_NOTES_LOW_POWER = 24; /* 저사양 모드(body.low-power)에서의 활성 메모 상한 */
+  const MAX_FLOAT_EMOJIS = 48;           /* 기본 동시 떠오르는 이모지 상한 */
+  const MAX_FLOAT_EMOJIS_LOW_POWER = 6;  /* 저사양 모드에서의 동시 이모지 상한 */
+  const LOW_POWER_SCROLL_FRAME_MS = 33;  /* 저사양 모드 자동 스크롤 프레임 간격 (~30fps) */
   const NOTE_SCROLL_EDGE = 0.5;   /* 스크롤 끝 도달 판정 여유(px) */
   const NOTE_SCROLL_MIN_OVERFLOW = 2; /* 이 이상 넘칠 때만 스크롤 가능으로 판정 */
 
@@ -158,6 +162,8 @@
     unlockTimer: null,
     localHintShown: false,
     frontControlsLocked: false,
+    /* 저사양 모드 (4GB RAM 최적화): settings/frontControls/lowPowerMode */
+    lowPowerMode: false,
     /* 강제 실시간 연동 고정 (settings/sync.forceLocked) */
     forceLocked: false,
     /* 관리자 ‘모든 화면 실시간 강제 연동’ 신호 (settings/sync.seq) */
@@ -285,6 +291,7 @@
     /* 플레이어: 서버 스냅샷이 실제로 바뀐 경우에만 차등 반영한다 (로컬 조절 보존). */
     applyServerPlayer(s.player);
     applyForceSyncLock(s.sync && s.sync.forceLocked === true);
+    applyLowPowerMode(s.frontControls && s.frontControls.lowPowerMode === true);
     applyNoteScrollSettings();
     applyQrVisibility();
     applyFrontControlsLock(s.frontControls && s.frontControls.locked === true);
@@ -1671,9 +1678,32 @@
     return els.notesLeft.childElementCount <= els.notesRight.childElementCount ? els.notesLeft : els.notesRight;
   }
 
-  /* 전체 활성 메모가 MAX_ACTIVE_NOTES 를 넘을 때만 가장 오래된 말풍선부터 정리 */
+  function maxActiveNotes() {
+    return state.lowPowerMode ? MAX_ACTIVE_NOTES_LOW_POWER : MAX_ACTIVE_NOTES;
+  }
+  function maxFloatEmojis() {
+    return state.lowPowerMode ? MAX_FLOAT_EMOJIS_LOW_POWER : MAX_FLOAT_EMOJIS;
+  }
+
+  /* 저사양 모드 토글: body.low-power 클래스 + 상한(쪽지·이모지) 즉시 반영 */
+  function applyLowPowerMode(on) {
+    const next = on === true;
+    const was = state.lowPowerMode;
+    state.lowPowerMode = next;
+    document.body.classList.toggle('low-power', next);
+    if (was !== next) {
+      trimColumns();
+      if (els.emojiField) {
+        const cap = maxFloatEmojis();
+        while (els.emojiField.childElementCount > cap) els.emojiField.firstElementChild.remove();
+      }
+      updateNoteScrollLoop();
+    }
+  }
+
+  /* 전체 활성 메모가 상한(기본 60 · 저사양 24)을 넘을 때만 가장 오래된 말풍선부터 정리 */
   function trimColumns() {
-    while (els.notesLeft.childElementCount + els.notesRight.childElementCount > MAX_ACTIVE_NOTES) {
+    while (els.notesLeft.childElementCount + els.notesRight.childElementCount > maxActiveNotes()) {
       const col = els.notesLeft.childElementCount >= els.notesRight.childElementCount ? els.notesLeft : els.notesRight;
       const first = col.firstElementChild;
       if (!first) break;
@@ -1807,6 +1837,8 @@
     if (!overflow) { st.lastTs = 0; return; }
     const now = (typeof ts === 'number') ? ts : perfNow();
     if (!st.lastTs) { st.lastTs = now; return; }
+    /* 저사양 모드: ~30fps 로 프레임 스킵(lastTs 는 갱신하지 않아 dt 에 누적) — 같은 pos 누적기·1300ms 왕복 유지 */
+    if (state.lowPowerMode && (now - st.lastTs) < LOW_POWER_SCROLL_FRAME_MS) return;
     const dt = Math.min(0.08, Math.max(0, (now - st.lastTs) / 1000));
     st.lastTs = now;
     if (st.dragging) return; /* 사용자가 잡고 있는 동안엔 절대 싸우지 않음 */
@@ -2129,7 +2161,7 @@
         }
       });
       list.sort(function (a, b) { return (a.note.createdAt || 0) - (b.note.createdAt || 0); });
-      const active = list.filter(function (x) { return x.note.deleted !== true; }).slice(-MAX_ACTIVE_NOTES);
+      const active = list.filter(function (x) { return x.note.deleted !== true; }).slice(-maxActiveNotes());
       active.forEach(function (x) { addBubble(x.id, x.note, false); });
       state.notesReady = true;
       updateNoteScrollLoop();
@@ -2183,7 +2215,8 @@
   function spawnEmoji(emoji) {
     if (typeof emoji !== 'string' || !emoji) return;
     const field = els.emojiField;
-    while (field.childElementCount >= 48) field.firstElementChild.remove();
+    const cap = maxFloatEmojis();
+    while (field.childElementCount >= cap) field.firstElementChild.remove();
 
     const el = document.createElement('span');
     el.className = 'float-emoji';

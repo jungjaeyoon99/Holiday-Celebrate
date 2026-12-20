@@ -9,8 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-<link rel="stylesheet" href="../css/base.css?v=20261220d" />
-<link rel="stylesheet" href="../css/admin.css?v=20261220d" />
+<link rel="stylesheet" href="../css/base.css?v=20261220e" />
+<link rel="stylesheet" href="../css/admin.css?v=20261220e" />
 </head>
 <body class="admin-page">
 
@@ -306,6 +306,13 @@
           </button>
         </div>
         <p class="hint admin-only" id="tvLiveSyncHint">켜면 <code>/front</code> 에 <b>TV 계정</b>으로 로그인한 화면이 재생·음량·다음 배경 조작을 Firebase 에 실시간으로 반영해요. 켜져 있는 동안 다른 전자칠판과 학생 화면이 그 TV 를 따라가요. 끄면 TV 계정은 일반 전자칠판처럼 이 화면에서만 동작하고 서버에는 쓰지 않아요.</p>
+        <div class="toggle-row admin-only">
+          <span class="ns-label" id="lowPowerModeLabel">저사양 모드 (4GB RAM · TV 최적화)</span>
+          <button class="toggle-btn" id="lowPowerModeToggle" type="button" aria-pressed="false" aria-labelledby="lowPowerModeLabel lowPowerModeText">
+            <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="lowPowerModeText">꺼짐</span>
+          </button>
+        </div>
+        <p class="hint admin-only" id="lowPowerModeHint">켜면 무거운 <b>배경 흐림(blur)</b> · <b>그림자</b> · <b>이퀄라이저·펄스 애니메이션</b>을 끄고 동시에 표시하는 <b>이모지(최대 6개)</b> · <b>쪽지(최대 24개)</b>를 줄여 <b>4GB RAM</b> 교실 PC·TV에서도 <code>/front</code>가 부드럽게 동작해요. 기본 모습과 기능은 그대로예요.</p>
 
         <!-- 모든 전자칠판을 지금 서버 설정 상태로 즉시 되돌리는 강제 실시간 연동 -->
         <div class="force-sync-panel" id="forceSyncPanel">
@@ -520,7 +527,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script src="../js/common.js?v=20261220d"></script>
-<script src="../js/admin.js?v=20261220d"></script>
+<script src="../js/common.js?v=20261220e"></script>
+<script src="../js/admin.js?v=20261220e"></script>
 </body>
 </html>

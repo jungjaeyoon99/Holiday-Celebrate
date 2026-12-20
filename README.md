@@ -35,6 +35,7 @@
 - **git 태그 `backup-before-track27-fix-20261219`** → 구 27번 곡 실임베드 교체·재생 불가 곡 오류 보고(`playerErrorReports`)·관리자 알림 직전 `main` 커밋 `d3a2f23`.
 - **git 태그 `backup-before-roles-subadmin-tv-20261220`** → subadmin·tv 역할 추가 직전 `main` 커밋 `94c2ce9`.
 - **git 태그 `backup-before-remove-track27-20261220`** → 구 27번 곡 제거·51곡 재번호·규칙 wrap `51→50` 직전 `main` 커밋 `83a7464`.
+- **git 태그 `backup-before-lowpower-20261220`** → 저사양 모드(4GB RAM 최적화) 추가 직전 `main` 커밋 `ad81f1a`.
 - 원본 `christmas/background/*` 14장과 `christmas/music/0` 은 손대지 않았습니다.
 - 되돌리기: `git checkout <태그>` 또는 `git reset --hard <태그>`
 
@@ -151,6 +152,7 @@
   - 내용은 학생 페이지 주소(`new URL('../', location.href)` → 배포 시 `https://hc.jjy0205.site/`)이고, **`js/qrcode-generator.js`(MIT, 로컬 번들)** 로 SVG 를 직접 생성해 외부 CDN·이미지에 의존하지 않습니다
   - 캡션 `쪽지·이모지 보내기` + 작은 주소 표시, 쪽지 열·중앙 곡명·하단 플레이어와 겹치지 않는 자리에 배치 (모바일은 더 작게)
 - **떠오르는 이모지**: `emojis/{시즌}` 에 새로 추가된 이모지가 화면 아래에서 위로 살랑이며 떠오르며 사라짐 (최대 48개 동시)
+- **⚡ 저사양 모드** (`settings/frontControls.lowPowerMode === true`, admin 전용 토글): `/front` 에 `body.low-power` 가 붙어 7겹 `backdrop-filter: blur()` 레이어를 모두 `none` 으로 끄고 플레이어 독·QR 카드·버튼·말풍선을 그림자 없는 단색/반투명 웜톤 배경으로 바꿉니다. `filter: blur(6px)`·이모지 `drop-shadow`·`npEq`/`badgePulse` 무한 애니메이션·`bubblePop`/`bubbleOut` 변형·배경 크로스페이드(`will-change: auto`)도 끄고, 동시 표시 쪽지를 **24개**(기본 60) · 떠오르는 이모지를 **6개**(기본 48)로 제한하며, 쪽지 자동 스크롤은 ~30fps(33ms 미만 프레임 스킵)로 같은 `pos` 누적기·끝 1.3초 멈춤을 유지합니다. `false`/키 없음이면 기본 모습과 동작이 100% 그대로입니다
 - **하단 컴팩트 플레이어 (리퀴드 글래스)**: 현재 곡 제목 · ⏮ / ▶⏸ / ⏭ 버튼 · `backdrop-filter` 유리 질감의 음량 슬라이더
   - **전자칠판은 Firebase `settings/*` 에 쓰지 않습니다** (관리자로 로그인돼 있어도 · 토글이 허용이어도): 버튼·음량·다음 배경은 모두 **이 화면에서만** 로컬로 동작하며 서버 설정은 바뀌지 않습니다. **유일한 예외**는 실시간 연동 중 곡이 끝났을 때의 **서버 자동 다음 곡**(`settings/player` 의 `trackIndex`·`startedAt`·`trackDurationMs`·`updatedAt`·`lastAdvanceBy:'auto'` 만, 규칙의 시간·다음 곡·불변 필드 검증을 통과할 때만)입니다
   - **실시간 연동 버튼** (음량 슬라이더 오른쪽): 로컬 상태(`trackIndex`/`isPlaying`/`volume` + 배경 `bgIndex`)가 서버 `settings` 와 **이미 맞춰져 있으면 버튼을 숨기고**, 달라졌을 때만 컴팩트한 **`실시간 연동`** 버튼을 표시합니다. 누르면 로컬 조절을 모두 지우고 서버의 현재 트랙·재생 상태·음량·배경으로 즉시 맞추며 버튼이 사라집니다. 관리자가 `settings/player`·`settings/background` 를 바꾸면 그 값이 바로 반영됩니다
@@ -187,6 +189,7 @@
      - **전자칠판에서 다음 배경 넘기기 허용** — ON `허용 중` → `settings/frontControls.allowBackgroundNext = true` · OFF `차단됨` → `false` (켜면 `/front` 왼쪽 아래에 작은 `🖼 다음 배경 ›` 버튼)
      - 두 토글 모두 **전자칠판에서만 로컬로** 동작하며 서버 `settings/player`·`settings/background` 는 바뀌지 않음. 안내 문구: “허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.” (둘 다 실시간 동기화 + 토스트 피드백, 서로 독립적으로 동작)
      - **🔄 모든 화면 실시간 강제 연동** — 같은 카드 안 큰 빨간 버튼으로, 누르면 `settings/sync` 에 `{ seq: 기존+1, updatedAt: ServerValue.TIMESTAMP, forceLocked: 현재값 }` 를 저장해 열려 있는 모든 `/front` 를 즉시 서버 상태로 되돌림. 카드에 `마지막 강제 연동: 날짜 (방금 전) · 신호 #n` 표시, 토스트 `모든 전자칠판에 강제 실시간 연동 신호를 보냈어요.`
+     - **⚡ 저사양 모드 (4GB RAM · TV 최적화)** — 같은 카드 안 admin 전용 토글(ON `켜짐` 오른쪽·초록 / OFF `꺼짐` 왼쪽·회색) → `settings/frontControls.lowPowerMode = true/false` 저장 (`subadmin`·`tv` 에게는 숨김 · 규칙도 admin 전용). 켜면 `/front` 의 무거운 blur·그림자·애니메이션을 끄고 동시 이모지·쪽지 수를 줄여 4GB RAM 교실 PC·TV에서도 부드럽게 동작합니다
      - **🔒 강제 실시간 연동 고정** — 같은 패널 안 토글(ON `고정됨` 오른쪽·초록 / OFF `해제됨` 왼쪽·회색). 켜면 `settings/sync` 에 `{ forceLocked: true, seq: 기존+1, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 모든 `/front` 를 즉시 서버 상태로 강제 고정(곡·재생·음량·모드·배경 로컬 변경 불가, 독·다음 배경·실시간 연동 버튼 숨김). 끄면 `{ forceLocked: false, updatedAt: ServerValue.TIMESTAMP }` 를 저장해 기존 `frontControls` 허용 설정대로 복귀. 안내 문구: “켜면 모든 전자칠판이 서버 상태에 강제로 고정되어 음악·볼륨·배경을 로컬에서 바꿀 수 없어요 (끄면 기존 허용 설정대로 돌아가요).”
   - **📝 메모 제한** — IP당 / 이름당 최대 메모 수 (0 = 무제한) → `settings/limits` 저장
   - **💬 학생 메모 관리** — 시즌 선택(기본: 현재 시즌) · 탭(전체 / 활성 / 삭제됨) · 검색(이름·IP·내용)
@@ -194,7 +197,7 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220d` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220e` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 - **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
 
 | 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
@@ -202,7 +205,7 @@
 | `settings/player` 제어 (재생·곡·음량·모드) | ✕ (시간 검증된 `auto` 다음 곡만) | ✕ (시간 검증된 `auto` 다음 곡만) | ○ 단, `lastAdvanceBy:'tv'` · 같은 곡/±1/50↔0 만 · `mode`·`embed*` 변경 불가 | ○ `lastAdvanceBy:'subadmin'` · 완전한 13필드 모양 · `updatedAt===now` | ○ |
 | `settings/background` | ✕ | ✕ | ○ (`tvLiveSync===true` 일 때) | ○ | ○ |
 | `settings/sync` 강제 연동 (`seq+1`) | ✕ | ✕ | ✕ | ○ (`forceLocked` 변경 불가) | ○ (`forceLocked` 포함) |
-| `settings/frontControls` (`locked`·`allowBackgroundNext`·`tvLiveSync`) | ✕ | ✕ | ✕ | ✕ | ○ |
+| `settings/frontControls` (`locked`·`allowBackgroundNext`·`tvLiveSync`·`lowPowerMode`) | ✕ | ✕ | ✕ | ✕ | ○ |
 | `settings/season`·`allowedEmojis`·`limits`·`notesScroll`·`qrCode` | ✕ | ✕ | ✕ | ✕ | ○ |
 | 쪽지 작성(guest append) | ○ | ○ | ○ | ○ | ○ |
 | 쪽지 삭제(소프트 삭제) | ✕ | ✕ | ✕ | ○ (본문·작성자 수정 불가 · `deletedAt===now` · `deletedBy===auth.uid`) | ○ (편집·복구 포함) |
@@ -235,7 +238,7 @@
     "background": { "index": 0, "updatedAt": 1766... },
     "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
     "qrCode": { "enabled": true },                       // 전자칠판에 학생 페이지 QR 표시
-    "frontControls": { "locked": false, "allowBackgroundNext": false, "tvLiveSync": false },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 / TV 실시간 연동 허용 (admin 전용)
+    "frontControls": { "locked": false, "allowBackgroundNext": false, "tvLiveSync": false, "lowPowerMode": false },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 / TV 실시간 연동 허용 / 저사양 모드 (admin 전용)
     "sync": { "seq": 0, "updatedAt": 0, "forceLocked": false }  // 강제 실시간 연동 신호·고정 (admin 전용 · subadmin 은 seq+1 트리거만 가능)
   },
   "notes/{시즌}/{noteId}": {
@@ -382,6 +385,10 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - **중간 오탐 스킵 제거 — 네트워크·성능 무관 이어재생**: `BUFFERING(3)`·재생 중 `PLAYING(1)` `currentTime` 멈춤에서 워치독이 `skipTrack()` 을 부르지 않음(부드러운 `playVideo()` 지수 백오프 재촉만, `BUFFERING` 은 25초 후부터) · 시작 전 `UNSTARTED`/`CUED` 는 20초 뒤 같은 영상 1회 재로드만 · `onError(5)` 는 같은 곡을 `Math.floor(lastPlayTime)` 부터 1.5s→3s→6s 로 최대 3회 재시도(3초 이상 전진 시 카운터 초기화)하고 재시도 소진 시에만 보고·스킵 · 영구 오류 `100/101/150` 은 기존처럼 즉시 서버/로컬 스킵+`playerErrorReports` 보고 · `document.hidden`·`offline` 중 워치독/스킵 정지, `online` 복귀 시 같은 곡을 저장 위치에서 자동 이어 재생
   - **성능 힌트**: `#ytHost`/iframe(220×124 → **200×200**, `opacity:0.001`·`pointer-events:none` 유지) · `loadVideoById({ videoId, startSeconds, suggestedQuality:'tiny' })` + `setPlaybackQuality('tiny')` best-effort 힌트(onReady·PLAYING)
   - **검증**: `scratch/hc-test/run_ui_tests.py` **873개 통과** (콘솔 오류 0 · 신규 39개: 중간 버퍼링 1.3초 무스킵·PLAYING 멈춤 재촉·오류 5 이어재생/카운터 초기화/3회 소진 후 스킵·영구 오류 150/100 스킵+보고·hidden/offline→online 이어재생·200×200 크기와 tiny 힌트) · `node --check js/front.js` 통과 · `database.rules.json` 변경 없음
+- 2026-12-20 라운드 7 (`backup-before-lowpower-20261220` = `ad81f1a` 이후 · `?v=20261220e`):
+  - **저사양 모드(4GB RAM 최적화) 추가**: `settings/frontControls.lowPowerMode` boolean(선택 · 없으면 `false`, admin 전용 쓰기 · `$other:false` 유지) · admin `🎛 전자칠판 조작 권한` 카드에 `저사양 모드 (4GB RAM · TV 최적화)` 토글(`켜짐`/`꺼짐`, `subadmin`·`tv` 숨김) · `/front` `body.low-power` 로 blur 7겹·그림자·blur(6px)·이모지 drop-shadow·`npEq`/`badgePulse`/`bubblePop`/`bubbleOut`·배경 크로스페이드 정지 + 쪽지 24개·이모지 6개 상한 + 자동 스크롤 33ms 프레임 스킵(같은 `pos` 누적기·1.3초 멈춤 유지) · 기본 모드(`false`/키 없음)는 시각·동작 100% 동일
+  - **검증**: `scratch/hc-test/check_rules.js` **1945개 통과** (저사양 모드 규칙 35개 추가: admin true/false 허용 · 레거시 `frontControls` 호환 · boolean 외 거부 · `subadmin`/`tv`/`user`/`guest` 거부 · static AST 오류 0 · escalation 0) · `scratch/hc-test/run_ui_tests.py` **919개 통과** (신규 46개: admin 토글 ON/OFF DB 쓰기 · `subadmin` 숨김 · `/front` blur none·웜톤 배경·animation none·이모지 6/쪽지 24 상한·저사양 자동 스크롤 왕복·실시간 on/off·기본 모드 회귀 0 · 콘솔 오류 0) · 리뷰 스크린샷 `downloads/hc-preview-admin-lowpower-toggle.png` · `downloads/hc-preview-front-lowpower.png` · `node --check` 전체 JS · JSON 검증 통과
+  - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 `lowPowerMode` 저장이 허용됩니다(게시 전에는 admin 토글이 규칙에서 거절되며 UI 는 rollback).
 
 ---
 

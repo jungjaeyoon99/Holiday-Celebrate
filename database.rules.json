@@ -115,6 +115,9 @@
         "tvLiveSync": {
           ".validate": "newData.isBoolean()"
         },
+        "lowPowerMode": {
+          ".validate": "newData.isBoolean()"
+        },
         "$other": {
           ".validate": false
         }

@@ -150,7 +150,7 @@
       background: { index: 0 },
       notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
       qrCode: { enabled: true },
-      frontControls: { locked: false, allowBackgroundNext: false, tvLiveSync: false },
+      frontControls: { locked: false, allowBackgroundNext: false, tvLiveSync: false, lowPowerMode: false },
       sync: { seq: 0, updatedAt: 0, forceLocked: false },
     };
   };
@@ -237,6 +237,8 @@
         allowBackgroundNext: fc.allowBackgroundNext === true,
         /* 없는 예전 DB 도 false 로 안전하게 호환 */
         tvLiveSync: fc.tvLiveSync === true,
+        /* 저사양 모드 (4GB RAM 최적화) — 없는 예전 DB 도 false 로 안전하게 호환 */
+        lowPowerMode: fc.lowPowerMode === true,
       },
       sync: {
         seq: intOr(sy.seq, 0),

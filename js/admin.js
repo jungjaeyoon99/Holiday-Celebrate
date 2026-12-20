@@ -159,6 +159,8 @@
     bgNextAllowText: $('#bgNextAllowText'),
     tvLiveSyncToggle: $('#tvLiveSyncToggle'),
     tvLiveSyncText: $('#tvLiveSyncText'),
+    lowPowerModeToggle: $('#lowPowerModeToggle'),
+    lowPowerModeText: $('#lowPowerModeText'),
 
     /* 모든 화면 실시간 강제 연동 */
     forceSyncBtn: $('#forceSyncBtn'),
@@ -1083,6 +1085,13 @@
       els.tvLiveSyncToggle.classList.toggle('on', tvOn);
       els.tvLiveSyncToggle.setAttribute('aria-pressed', String(tvOn));
       if (els.tvLiveSyncText) els.tvLiveSyncText.textContent = tvOn ? '허용 중' : '차단됨';
+    }
+    /* 저사양 모드 (4GB RAM · TV 최적화) — ON(오른쪽·초록) = 켜짐 / OFF(왼쪽·회색) = 꺼짐 */
+    const lowPower = !!(state.settings.frontControls && state.settings.frontControls.lowPowerMode);
+    if (els.lowPowerModeToggle) {
+      els.lowPowerModeToggle.classList.toggle('on', lowPower);
+      els.lowPowerModeToggle.setAttribute('aria-pressed', String(lowPower));
+      if (els.lowPowerModeText) els.lowPowerModeText.textContent = lowPower ? '켜짐' : '꺼짐';
     }
     els.frontLockState.textContent = '음악 ' + (allowMusic ? '허용' : '차단') + ' · 배경 ' + (bgNext ? '허용' : '차단');
   }
@@ -2214,6 +2223,21 @@
         state.settings.frontControls.tvLiveSync = prev;
         renderFrontLockSection();
         HC.toast('TV 계정 실시간 연동 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* 저사양 모드 (settings/frontControls/lowPowerMode) — ON=켜짐(오른쪽·초록) / OFF=꺼짐(왼쪽·회색) */
+    if (els.lowPowerModeToggle) els.lowPowerModeToggle.addEventListener('click', function () {
+      const prev = !!(state.settings.frontControls && state.settings.frontControls.lowPowerMode);
+      const next = !prev;
+      state.settings.frontControls.lowPowerMode = next;
+      renderFrontLockSection();
+      state.db.ref('settings/frontControls').update({ lowPowerMode: next }).then(function () {
+        HC.toast(next ? '저사양 모드를 켰어요. /front 의 무거운 효과를 줄여 4GB RAM·TV에서도 부드럽게 동작합니다.' : '저사양 모드를 껐어요. /front 가 기본 모습으로 돌아갑니다.', 'ok');
+      }).catch(function (err) {
+        state.settings.frontControls.lowPowerMode = prev;
+        renderFrontLockSection();
+        HC.toast('저사양 모드 설정 저장 실패: ' + friendlyErr(err), 'err');
       });
     });
 
