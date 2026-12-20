@@ -64,7 +64,16 @@
     season: null,
     seasonToken: 0,
     seasonQueries: [],
-    tracks: [],
+    seasonTracks: [],   /* christmas/song/list.txt (기본 플레이리스트) */
+    tracks: [],         /* 현재 모드의 실제 재생 목록 (list: seasonTracks · mylist: 활성 플리 곡) */
+    /* 커스텀 플리 (mode === 'mylist', list/{playlistId}) */
+    playlistId: '',
+    playlistListener: null,
+    playlistLoaded: false,
+    playlistMissing: false,
+    playlistDeleted: false,
+    playlistName: '',
+    playlistTracks: [],
     manifest: { season: null, default: '0.png', files: ['0.png'] },
     assetsSeason: null,
     bgIndex: -1,
@@ -180,7 +189,8 @@
     if (!isTvActive()) return Promise.resolve(false);
     const p = state.dbPlayer || {};
     const n = state.tracks.length;
-    const isEmbedMode = p.mode === 'embed';
+    const pMode = normalizeMode(p.mode);
+    const isEmbedMode = pMode === 'embed';
     const rawIdx = Number(p.trackIndex) || 0;
     const baseIdx = isEmbedMode ? rawIdx : (n > 0 ? HC.mod(rawIdx, n) : rawIdx);
     const next = {
@@ -190,7 +200,8 @@
       command: p.command || '',
       commandSeq: (Number(p.commandSeq) || 0) + 1,
       updatedAt: HC.serverTimestamp(),
-      mode: isEmbedMode ? 'embed' : 'list',
+      mode: pMode,
+      playlistId: pMode === 'mylist' ? (p.playlistId || '') : '',
       embedVideoId: HC.parseYouTubeVideoId(p.embedVideoId) || HC.DEFAULT_EMBED_VIDEO_ID,
       embedTitle: typeof p.embedTitle === 'string' ? p.embedTitle.slice(0, HC.MAX_EMBED_TITLE_LEN) : '',
       embedLoop: p.embedLoop !== false,
@@ -233,7 +244,8 @@
     state.settings = s;
     if (seasonChanged) {
       state.season = s.season;
-      state.tracks = [];
+      state.seasonTracks = [];
+      refreshEffectiveTracks(state.mode);
       state.manifest = { season: s.season, default: '0.png', files: ['0.png'] };
       state.assetsSeason = null;
       state.bgIndex = -1;
@@ -263,10 +275,112 @@
     updateSyncButton();
   }
 
+  /* ── 커스텀 플리(My List) 재생 목록 ────────────────────────────────────
+     settings/player.mode === 'mylist' 이면 list/{playlistId} 를 구독하고, 활성(soft-delete 되지 않은)
+     곡만 재생 큐로 쓴다. 플레이어 로직은 state.tracks 를 그대로 쓰므로 모드를 바꿀 때만
+     state.tracks 를 seasonTracks ↔ playlistTracks 로 교체한다. */
+  function normalizeMode(m) {
+    return m === 'embed' ? 'embed' : m === 'mylist' ? 'mylist' : 'list';
+  }
+
+  function mapPlaylistToTracks(pl) {
+    return HC.playlistActiveTracks(pl).map(function (t, i) {
+      return {
+        index: i + 1,
+        title: t.title,
+        duration: t.durationMs > 0 ? HC.fmtDurationMs(t.durationMs) : '',
+        durationMs: t.durationMs,
+        youtubeId: t.videoId,
+        localFile: '',
+      };
+    });
+  }
+
+  function refreshEffectiveTracks(mode) {
+    const m = mode || state.mode;
+    state.tracks = m === 'mylist' ? state.playlistTracks.slice() : state.seasonTracks.slice();
+  }
+
+  function detachPlaylistSubscription() {
+    if (state.playlistListener) {
+      try { state.playlistListener.ref.off('value', state.playlistListener.cb); } catch (_) {}
+      state.playlistListener = null;
+    }
+    state.playlistId = '';
+    state.playlistLoaded = false;
+    state.playlistMissing = false;
+    state.playlistDeleted = false;
+    state.playlistName = '';
+    state.playlistTracks = [];
+  }
+
+  function ensurePlaylistSubscription(playlistId) {
+    const id = playlistId || '';
+    if (state.playlistId === id) return;
+    detachPlaylistSubscription();
+    state.playlistId = id;
+    if (!id) return;
+    state.playlistLoaded = false;
+    const ref = state.db.ref('list/' + id);
+    const cb = function (snap) {
+      if (state.playlistId !== id) return;
+      const pl = HC.normalizePlaylist(snap.val());
+      if (!pl) {
+        state.playlistMissing = true;
+        state.playlistDeleted = false;
+        state.playlistName = '';
+        state.playlistTracks = [];
+      } else {
+        state.playlistMissing = false;
+        state.playlistDeleted = pl.deleted === true;
+        state.playlistName = pl.name;
+        state.playlistTracks = pl.deleted === true ? [] : mapPlaylistToTracks(pl);
+      }
+      state.playlistLoaded = true;
+      refreshEffectiveTracks(state.mode);
+      if (state.mode === 'mylist') resyncMylistPlayback();
+      updatePlayerUI();
+      updateSyncButton();
+    };
+    ref.on('value', cb);
+    state.playlistListener = { ref: ref, cb: cb };
+  }
+
+  function stopPlaybackForEmptyPlaylist() {
+    clearPlaybackTimers();
+    state.wd = null;
+    state.shouldPlay = false;
+    state.playingIndex = -1;
+    state.currentTrack = null;
+    state.isEmbed = false;
+    state.embedVideoId = '';
+    try { els.audio.pause(); els.audio.removeAttribute('src'); } catch (_) {}
+    if (state.ytReady && state.ytPlayer && typeof state.ytPlayer.pauseVideo === 'function') {
+      try { state.ytPlayer.pauseVideo(); } catch (_) {}
+    }
+    updatePlayerUI();
+    updateSyncButton();
+  }
+
+  function resyncMylistPlayback() {
+    const p = state.dbPlayer || state.settings.player || {};
+    const n = state.tracks.length;
+    if (!n) { stopPlaybackForEmptyPlaylist(); return; }
+    const wantPlay = state.playerOverride ? state.shouldPlay : (p.isPlaying === true);
+    const target = HC.mod(Number(p.trackIndex) || 0, n);
+    const targetTrack = state.tracks[target];
+    if (state.isEmbed || state.playingIndex !== target || !state.currentTrack || currentVideoId() !== (targetTrack.youtubeId || '')) {
+      selectTrack(target, wantPlay);
+    } else {
+      state.currentTrack = targetTrack;
+      updatePlayerUI();
+    }
+  }
+
   /* 서버 settings/player 스냅샷 중 의미 있는 필드가 바뀌었는지 */
   function playerSnapshotChanged(prev, p) {
     if (!prev) return true;
-    const fields = ['trackIndex', 'isPlaying', 'volume', 'command', 'commandSeq', 'mode', 'embedVideoId', 'embedTitle', 'embedLoop'];
+    const fields = ['trackIndex', 'isPlaying', 'volume', 'command', 'commandSeq', 'mode', 'playlistId', 'embedVideoId', 'embedTitle', 'embedLoop'];
     for (let i = 0; i < fields.length; i++) {
       if (prev[fields[i]] !== p[fields[i]]) return true;
     }
@@ -274,6 +388,11 @@
   }
 
   function applyServerPlayer(p) {
+    /* 모드·플리 구독을 먼저 맞춰 state.tracks 가 이번 스냅샷의 재생 목록을 가리키게 한다 */
+    const mode = normalizeMode(p.mode);
+    ensurePlaylistSubscription(mode === 'mylist' ? (p.playlistId || '') : '');
+    state.mode = mode;
+    refreshEffectiveTracks(mode);
     const changed = !state.prevDbPlayer || playerSnapshotChanged(state.prevDbPlayer, p);
     state.dbPlayer = Object.assign({}, p);
     if (!changed) {
@@ -291,7 +410,8 @@
     Promise.all([HC.loadBackgroundManifest(season), HC.loadSongList(season)]).then(function (res) {
       if (token !== state.seasonToken || state.season !== season) return;
       state.manifest = res[0];
-      state.tracks = res[1];
+      state.seasonTracks = res[1];
+      refreshEffectiveTracks(state.mode);
       state.assetsSeason = season;
       if (state.bgOverride && state.bgIndex >= 0) applyBackground(state.bgIndex, true);
       else applyBackground(state.settings.background.index, true);
@@ -334,10 +454,13 @@
     const prev = state.prevDbPlayer;
     if (!prev || force || prev.volume !== p.volume) applyVolume(p.volume);
 
-    const mode = p.mode === 'embed' ? 'embed' : 'list';
+    const mode = normalizeMode(p.mode);
     state.mode = mode;
-    const prevMode = prev ? (prev.mode === 'embed' ? 'embed' : 'list') : null;
+    ensurePlaylistSubscription(mode === 'mylist' ? (p.playlistId || '') : '');
+    refreshEffectiveTracks(mode);
+    const prevMode = prev ? normalizeMode(prev.mode) : null;
     const modeChanged = prev === null || prevMode !== mode;
+    const playlistChanged = prev !== null && prevMode === 'mylist' && mode === 'mylist' && (prev.playlistId || '') !== (p.playlistId || '');
     const n = state.tracks.length;
 
     if (mode === 'embed') {
@@ -354,12 +477,12 @@
         state.embedTitle = p.embedTitle || '';
         updatePlayerUI();
       }
-    } else if (modeChanged || prev.trackIndex !== p.trackIndex) {
-      /* 플레이리스트 모드: list.txt 의 trackIndex */
+    } else if (modeChanged || playlistChanged || prev.trackIndex !== p.trackIndex) {
+      /* 플레이리스트 모드: list.txt 또는 My List 플리의 trackIndex */
       if (prev) state.errorSkipCount = 0;
       if (n > 0) {
         const target = HC.mod(p.trackIndex, n);
-        if (!modeChanged && !state.isEmbed && state.playingIndex === target && force) {
+        if (!modeChanged && !playlistChanged && !state.isEmbed && state.playingIndex === target && force) {
           setPlaying(p.isPlaying);
         } else {
           selectTrack(p.trackIndex, p.isPlaying);
@@ -370,12 +493,20 @@
         state.currentTrack = null;
         state.playingIndex = -1;
         state.shouldPlay = !!p.isPlaying;
+        clearPlaybackTimers();
+        state.wd = null;
+        if (prev) {
+          try { els.audio.pause(); } catch (_) {}
+          if (state.ytReady && state.ytPlayer && typeof state.ytPlayer.pauseVideo === 'function') {
+            try { state.ytPlayer.pauseVideo(); } catch (_) {}
+          }
+        }
         updatePlayerUI();
       }
     } else if (prev.isPlaying !== p.isPlaying) {
       setPlaying(p.isPlaying);
     } else if (n > 0 && (state.currentTrack === null || state.isEmbed)) {
-      /* 목록은 늦게 로드됐는데 모드가 list 이고 아직 트랙이 없는 경우 */
+      /* 목록은 늦게 로드됐는데 모드가 list/mylist 이고 아직 트랙이 없는 경우 */
       selectTrack(p.trackIndex, p.isPlaying);
     }
 
@@ -621,7 +752,7 @@
     if (isTvRole()) return false; /* TV 계정은 tvLiveSync === true 일 때만 'tv' 이름으로 직접 쓰고, 끄면 아무것도 쓰지 않는다 */
     if (!state.tracks.length) return false;
     if (state.playerOverride) return false; /* 사용자가 직접 조절한 화면은 서버에 쓰지 않음 */
-    if (p.mode === 'embed') return false;
+    if (p.mode !== 'list') return false; /* 기본 list 모드만 시간 검증 자동 넘김 대상 (embed · mylist 는 별도) */
     if (p.isPlaying !== true) return false;
     if (!isPlayerSyncedToServer()) return false;
     return true;
@@ -685,8 +816,47 @@
       return;
     }
     if (isTvLocalOnly()) { advanceTrack('ended'); return; } /* tvLiveSync 꺼짐: 일반 로컬 전용 — 서버에 쓰지 않음 */
+    if (state.mode === 'mylist') { handleMylistTrackEnded(); return; }
     if (tryServerAutoAdvance()) return; /* 성공 시 서버 스냅샷이 다음 곡을 재생한다 */
     advanceTrack('ended'); /* 로컬만 조절 중이거나 서버가 목록 모드가 아니면 기존처럼 로컬 전환 */
+  }
+
+  /* My List 곡 끝 처리:
+     · admin / subadmin 으로 로그인된 /front 이고 서버와 동기 상태면 settings/player 를 다음 곡으로 쓴다 → 모든 화면이 따라온다
+     · 게스트 · 일반 사용자(또는 로컬 조절 중)면 로컬에서만 플리 안 다음 곡으로(전체 반복)
+     · 규칙이 거절(PERMISSION_DENIED)하면 콘솔 오류 없이 조용히 로컬로 넘어간다 */
+  function handleMylistTrackEnded() {
+    if (!state.tracks.length) return;
+    const p = state.dbPlayer || {};
+    const role = state.role;
+    const canServer = (role === 'admin' || role === 'subadmin') && !state.playerOverride && p.isPlaying === true && isPlayerSyncedToServer();
+    if (!canServer) { advanceTrack('ended'); return; }
+    const n = state.tracks.length;
+    const cur = HC.mod(Number(p.trackIndex) || 0, n);
+    const nextIdx = (cur + 1) % n;
+    const nextDurationMs = HC.trackDurationMs(state.tracks[nextIdx]);
+    let req = null;
+    try {
+      req = state.db.ref('settings/player').update({
+        trackIndex: nextIdx,
+        isPlaying: true,
+        command: 'next',
+        commandSeq: (Number(p.commandSeq) || 0) + 1,
+        startedAt: HC.serverTimestamp(),
+        trackDurationMs: nextDurationMs,
+        updatedAt: HC.serverTimestamp(),
+        lastAdvanceBy: role === 'subadmin' ? 'subadmin' : 'admin',
+      });
+    } catch (_) { req = null; }
+    if (!req || typeof req.then !== 'function') { advanceTrack('ended'); return; }
+    req.then(function () {
+      /* 성공: 곧 도착할 서버 스냅샷(trackIndex 변경)이 이 화면과 모든 화면을 다음 곡으로 맞춘다 */
+    }).catch(function () {
+      /* 규칙 거절 등 — 조용히 로컬로만 다음 곡 (콘솔 오류 없음) */
+      const curNow = state.playingIndex < 0 ? 0 : state.playingIndex;
+      if (curNow === nextIdx) { updateSyncButton(); return; }
+      advanceTrack('ended');
+    });
   }
 
   /* ── 연속 재생 안전장치: 오류 스킵 · 워치독 · 일시정지 재개 ───────────── */
@@ -712,7 +882,7 @@
      같은 곡(trackIndex)은 이 세션에서 한 번만 보내 스팸을 막는다. */
   const ERROR_REPORT_CODES = [2, 5, 100, 101, 150];
   function reportTrackError(code) {
-    if (state.isEmbed || state.usingLocal) return;
+    if (state.isEmbed || state.usingLocal || state.mode === 'mylist') return; /* playerErrorReports 는 기본 51곡 목록 전용 */
     const track = state.currentTrack;
     const idx = state.playingIndex;
     const season = state.season;
@@ -744,7 +914,7 @@
      로그인하지 않았거나 일반 계정이면 절대 타지 않는다 — 비관리자가 임의로 곡을 건너뛰는
      우회로가 되지 않도록. */
   function tryAdminServerErrorSkip(code) {
-    if (!state.isAdmin || state.isEmbed || state.usingLocal) return false;
+    if (!state.isAdmin || state.isEmbed || state.usingLocal || state.mode !== 'list') return false;
     if (!isSyncedForAutoAdvance()) return false;
     const maxTries = Math.max(3, state.tracks.length || 3);
     if (state.adminErrorSkipCount >= maxTries) {
@@ -896,7 +1066,7 @@
       return;
     }
     const now = Date.now();
-    const key = state.season + '|' + (state.isEmbed ? 'embed' : 'list') + '|' + state.playingIndex + '|' + currentVideoId();
+    const key = state.season + '|' + (state.isEmbed ? 'embed' : state.mode) + '|' + state.playingIndex + '|' + currentVideoId();
     if (!state.wd || state.wd.key !== key) {
       state.wd = { key: key, stuckSince: 0, retried: false, retryAt: 0, lastTime: -1, lastMoveAt: now };
     }
@@ -961,6 +1131,40 @@
       els.npArtist.textContent = 'YouTube 임베드 · ' + state.embedVideoId;
       els.pdTitle.textContent = title;
       els.pdSub.textContent = 'YouTube 임베드 · ' + state.embedVideoId;
+    } else if (state.mode === 'mylist') {
+      if (!state.playlistId) {
+        els.npTitle.textContent = '선택한 플리가 없어요';
+        els.npArtist.textContent = '관리자 패널에서 📂 My List 플리를 골라 주세요';
+        els.pdTitle.textContent = '—';
+        els.pdSub.textContent = '플리 없음';
+      } else if (!state.playlistLoaded) {
+        els.npTitle.textContent = '플레이리스트 불러오는 중…';
+        els.npArtist.textContent = state.playlistId;
+        els.pdTitle.textContent = '플레이리스트 불러오는 중…';
+        els.pdSub.textContent = state.playlistId;
+      } else if (state.playlistDeleted) {
+        els.npTitle.textContent = '삭제된 플레이리스트예요';
+        els.npArtist.textContent = '관리자가 다른 플리를 선택하면 바뀌어요';
+        els.pdTitle.textContent = '삭제된 플레이리스트예요';
+        els.pdSub.textContent = '다른 플리를 선택해 주세요';
+      } else if (state.playlistMissing) {
+        els.npTitle.textContent = '플레이리스트를 찾을 수 없어요';
+        els.npArtist.textContent = '관리자가 다른 플리를 선택하면 바뀌어요';
+        els.pdTitle.textContent = '플레이리스트를 찾을 수 없어요';
+        els.pdSub.textContent = '—';
+      } else if (!state.tracks.length) {
+        els.npTitle.textContent = '플레이리스트에 곡이 없어요';
+        els.npArtist.textContent = state.playlistName || state.playlistId;
+        els.pdTitle.textContent = '플레이리스트에 곡이 없어요';
+        els.pdSub.textContent = state.playlistName || '';
+      } else if (track) {
+        const sp = HC.splitTrackTitle(track.title);
+        const counter = (idx + 1) + ' / ' + n;
+        els.npTitle.textContent = sp.song || track.title;
+        els.npArtist.textContent = (state.playlistName ? state.playlistName + ' · ' : '') + (sp.artist ? sp.artist + ' · ' : '') + (track.duration ? track.duration + ' · ' : '') + counter;
+        els.pdTitle.textContent = sp.song || track.title;
+        els.pdSub.textContent = (state.playlistName ? state.playlistName + ' · ' : '') + counter + (track.duration ? ' · ' + track.duration : '');
+      }
     } else if (track) {
       const sp = HC.splitTrackTitle(track.title);
       els.npTitle.textContent = sp.song || track.title;
@@ -1005,7 +1209,7 @@
   function isPlayerSyncedToServer() {
     const p = state.dbPlayer;
     if (!p) return true;
-    const mode = p.mode === 'embed' ? 'embed' : 'list';
+    const mode = normalizeMode(p.mode);
     if (state.isEmbed !== (mode === 'embed')) return false;
     if (Math.round(state.volume) !== Math.round(Number(p.volume) || 0)) return false;
     if (!!state.shouldPlay !== !!p.isPlaying) return false;
@@ -1013,6 +1217,7 @@
       const sid = p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID;
       return state.embedVideoId === sid;
     }
+    if (mode === 'mylist' && (p.playlistId || '') !== (state.playlistId || '')) return false;
     const n = state.tracks.length;
     if (n > 0) {
       const sIdx = HC.mod(Number(p.trackIndex) || 0, n);
@@ -1051,8 +1256,10 @@
       applyBackground(state.settings.background.index, false);
     }
     if (p) {
-      const mode = p.mode === 'embed' ? 'embed' : 'list';
+      const mode = normalizeMode(p.mode);
       state.mode = mode;
+      ensurePlaylistSubscription(mode === 'mylist' ? (p.playlistId || '') : '');
+      refreshEffectiveTracks(mode);
       applyVolume(p.volume);
       if (mode === 'embed') {
         const sid = p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID;
@@ -1070,6 +1277,8 @@
         else updatePlayerUI();
       } else {
         state.isEmbed = false;
+        state.currentTrack = null;
+        state.playingIndex = -1;
         state.shouldPlay = !!p.isPlaying;
         updatePlayerUI();
       }

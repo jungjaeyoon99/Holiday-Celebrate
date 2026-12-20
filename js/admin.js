@@ -61,13 +61,57 @@
     autoAdvanceHint: $('#autoAdvanceHint'),
     modeList: $('#modeList'),
     modeEmbed: $('#modeEmbed'),
+    modeMylist: $('#modeMylist'),
     listModePanel: $('#listModePanel'),
     embedModePanel: $('#embedModePanel'),
+    embedEditor: $('#embedEditor'),
+    embedReadonlyNote: $('#embedReadonlyNote'),
+    embedReadonlyTitle: $('#embedReadonlyTitle'),
+    embedReadonlySub: $('#embedReadonlySub'),
+    mylistModePanel: $('#mylistModePanel'),
+    myListActiveName: $('#myListActiveName'),
+    myListTrackCount: $('#myListTrackCount'),
+    myListSelect: $('#myListSelect'),
+    myListChangeBtn: $('#myListChangeBtn'),
+    myListHint: $('#myListHint'),
     transportHint: $('#transportHint'),
     embedVideoInput: $('#embedVideoInput'),
     embedTitleInput: $('#embedTitleInput'),
     embedLoopCheck: $('#embedLoopCheck'),
     embedApplyBtn: $('#embedApplyBtn'),
+
+    /* 플리 · Playlist (admin ONLY) */
+    secPlaylistEditor: $('#secPlaylistEditor'),
+    playlistEditorMode: $('#playlistEditorMode'),
+    plNameInput: $('#plNameInput'),
+    plVideoInput: $('#plVideoInput'),
+    plTitleInput: $('#plTitleInput'),
+    plDurationInput: $('#plDurationInput'),
+    plVideoChip: $('#plVideoChip'),
+    plAddTrackBtn: $('#plAddTrackBtn'),
+    plTracksEditor: $('#plTracksEditor'),
+    plTracksEmpty: $('#plTracksEmpty'),
+    plEditorCount: $('#plEditorCount'),
+    plShowDeletedTracks: $('#plShowDeletedTracks'),
+    plSaveBtn: $('#plSaveBtn'),
+    plCancelEditBtn: $('#plCancelEditBtn'),
+    plShowDeleted: $('#plShowDeleted'),
+    playlistCount: $('#playlistCount'),
+    plList: $('#plList'),
+    plEmbedState: $('#plEmbedState'),
+    plEmbedVideoInput: $('#plEmbedVideoInput'),
+    plEmbedTitleInput: $('#plEmbedTitleInput'),
+    plEmbedLoopCheck: $('#plEmbedLoopCheck'),
+    plEmbedSaveBtn: $('#plEmbedSaveBtn'),
+    plEmbedSavePlayBtn: $('#plEmbedSavePlayBtn'),
+    plEmbedHint: $('#plEmbedHint'),
+
+    /* My List 플리 선택 모달 */
+    myListModal: $('#myListModal'),
+    myListModalClose: $('#myListModalClose'),
+    myListRows: $('#myListRows'),
+    myListEmpty: $('#myListEmpty'),
+    myListGoCreateBtn: $('#myListGoCreateBtn'),
 
     /* 배경 */
     bgCounter: $('#bgCounter'),
@@ -171,11 +215,21 @@
     playerErrors: {},
     playerErrorSeason: null,
     playerErrorsListener: null,
+    /* 커스텀 플리 (list/{playlistId}) */
+    playlists: {},
+    playlistsLoaded: false,
+    playlistEditingId: null,
+    playlistName: '',
+    playlistTracks: [],
+    playlistShowDeletedTracks: false,
+    playlistShowDeleted: false,
+    embedCardDirty: false,
+    modalOpen: false,
   };
 
   /* ── 탭 UI (location.hash 로 활성 탭 기억) ───────────────────────────────
      역할별 허용 탭: admin = 5탭 전부 · subadmin = 음악·배경 / 전자칠판(강제 연동만) / 쪽지 · tv = 없음 */
-  const TAB_IDS = ['music', 'front', 'settings', 'notes', 'security'];
+  const TAB_IDS = ['music', 'playlists', 'front', 'settings', 'notes', 'security'];
   const ROLE_TABS = { admin: TAB_IDS, subadmin: ['music', 'front', 'notes'], tv: [] };
 
   function allowedTabs() {
@@ -242,8 +296,13 @@
     if (isTv) {
       els.tabPanels.forEach(function (p) { p.hidden = true; p.classList.remove('is-active'); });
     }
+    /* 단일 임베드 편집 입력은 admin ONLY — subadmin 에게는 읽기 전용 안내만 */
+    if (els.embedEditor) els.embedEditor.hidden = role !== 'admin';
+    if (els.embedReadonlyNote) els.embedReadonlyNote.hidden = role === 'admin';
+    if (els.tabPlaylists) els.tabPlaylists.hidden = role !== 'admin';
     if (els.hFrontLock) els.hFrontLock.textContent = isSub ? '🔄 모든 화면 실시간 강제 연동' : '🎛 전자칠판 조작 권한';
     if (els.playerErrorAlert) els.playerErrorAlert.hidden = true;
+    if (role !== 'admin') closeMyListModal();
   }
 
   /* 이 역할이 settings/player 에 기록할 lastAdvanceBy 값 (규칙이 역할별로 강제) */
@@ -348,6 +407,8 @@
     const isAdmin = state.role === 'admin';
     if (isAdmin) setPlayerErrorsSeason(state.settings.season);
     renderPlayerSection();
+    if (isAdmin) renderPlaylistSection();
+    renderMyListModal();
     renderBackgroundSection();
     renderSeasonSection();
     if (!state.emojiDirty) state.pendingEmojis = state.settings.allowedEmojis.slice();
@@ -458,6 +519,7 @@
       commandSeq: (Number(p.commandSeq) || 0) + 1,
       updatedAt: HC.serverTimestamp(),
       mode: 'list',
+      playlistId: '',
       embedVideoId: p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID,
       embedTitle: p.embedTitle || '',
       embedLoop: p.embedLoop !== false,
@@ -513,18 +575,73 @@
     });
   }
 
+  /* ── 커스텀 플리(My List) · 재생 모드 helpers ─────────────────────────────
+     재생 모드: 'list' (기본 list.txt 51곡) | 'embed' (단일 YouTube 임베드) | 'mylist' (관리자가 만든 list/{playlistId})
+     mylist 재생 큐 · 곡 수 · 드롭다운은 항상 활성(soft-delete 되지 않은) 곡만 사용한다. */
+  function currentPlayerMode(p) {
+    p = p || state.settings.player;
+    return p.mode === 'embed' ? 'embed' : p.mode === 'mylist' ? 'mylist' : 'list';
+  }
+
+  /* 모드별 재생 목록 (모든 항목 { videoId, title, durationMs }) */
+  function effectiveTracksFor(mode, playlistId) {
+    if (mode === 'mylist') {
+      const pl = state.playlists[playlistId];
+      if (!pl || pl.deleted === true) return [];
+      return HC.playlistActiveTracks(pl).map(function (t) {
+        return { videoId: t.videoId, title: t.title, durationMs: Number(t.durationMs) || 0 };
+      });
+    }
+    return state.tracks.map(function (t) {
+      return { videoId: t.youtubeId || '', title: t.title, durationMs: HC.trackDurationMs(t) };
+    });
+  }
+
+  function trackDurationAt(mode, playlistId, idx) {
+    const list = effectiveTracksFor(mode, playlistId);
+    if (!list.length) return HC.clampTrackDurationMs(0);
+    const t = list[HC.mod(Number(idx) || 0, list.length)];
+    return HC.clampTrackDurationMs(t.durationMs);
+  }
+
   /* ── 렌더: 음악 ───────────────────────────────────────────────────────── */
   function renderPlayerSection() {
     const p = state.settings.player;
-    const isEmbed = p.mode === 'embed';
-    const n = state.tracks.length;
-    const idx = n > 0 ? HC.mod(p.trackIndex, n) : 0;
-    const track = n > 0 ? state.tracks[idx] : null;
+    const curMode = currentPlayerMode(p);
+    const isEmbed = curMode === 'embed';
+    const isMylist = curMode === 'mylist';
+    const list = effectiveTracksFor(curMode, p.playlistId);
+    const n = list.length;
+    const idx = n > 0 ? HC.mod(Number(p.trackIndex) || 0, n) : 0;
+    const track = n > 0 ? list[idx] : null;
+    const pl = isMylist ? state.playlists[p.playlistId] : null;
 
     if (isEmbed) {
       els.musicIndex.textContent = 'EMBED · 반복 ' + (p.embedLoop ? 'ON' : 'OFF');
       els.musicTitle.textContent = HC.embedDisplayTitle(p);
       els.musicArtist.textContent = '단일 YouTube 임베드 · ' + p.embedVideoId;
+    } else if (isMylist) {
+      els.musicIndex.textContent = n > 0 ? (idx + 1) + ' / ' + n : '0 / 0';
+      if (!p.playlistId) {
+        els.musicTitle.textContent = '선택한 플리가 없어요';
+        els.musicArtist.textContent = '📂 My List 버튼을 눌러 플리를 골라 주세요';
+      } else if (!pl && !state.playlistsLoaded) {
+        els.musicTitle.textContent = '플리를 불러오는 중…';
+        els.musicArtist.textContent = p.playlistId;
+      } else if (!pl) {
+        els.musicTitle.textContent = '플리를 찾을 수 없어요';
+        els.musicArtist.textContent = '📂 My List 버튼을 눌러 다른 플리를 골라 주세요';
+      } else if (pl.deleted === true) {
+        els.musicTitle.textContent = '삭제된 플레이리스트예요';
+        els.musicArtist.textContent = '📂 My List 버튼을 눌러 다른 플리를 골라 주세요';
+      } else if (!track) {
+        els.musicTitle.textContent = '플리에 재생할 곡이 없어요';
+        els.musicArtist.textContent = pl.name;
+      } else {
+        const sp = HC.splitTrackTitle(track.title);
+        els.musicTitle.textContent = sp.song || track.title;
+        els.musicArtist.textContent = (sp.artist ? sp.artist + ' · ' : '') + pl.name + ' · ' + (idx + 1) + ' / ' + n;
+      }
     } else {
       els.musicIndex.textContent = n > 0 ? (idx + 1) + ' / ' + n : '— / —';
       if (track) {
@@ -542,16 +659,20 @@
     els.musicToggle.textContent = p.isPlaying ? '⏸ 일시정지' : '▶ 재생';
 
     /* 재생 모드 토글 · 패널 */
-    els.modeList.classList.toggle('active', !isEmbed);
+    els.modeList.classList.toggle('active', curMode === 'list');
     els.modeEmbed.classList.toggle('active', isEmbed);
-    els.modeList.setAttribute('aria-checked', String(!isEmbed));
+    if (els.modeMylist) els.modeMylist.classList.toggle('active', isMylist);
+    els.modeList.setAttribute('aria-checked', String(curMode === 'list'));
     els.modeEmbed.setAttribute('aria-checked', String(isEmbed));
-    els.listModePanel.hidden = isEmbed;
+    if (els.modeMylist) els.modeMylist.setAttribute('aria-checked', String(isMylist));
+    els.listModePanel.hidden = curMode !== 'list';
     els.embedModePanel.hidden = !isEmbed;
-    els.musicPrev.disabled = isEmbed;
-    els.musicNext.disabled = isEmbed;
-    els.musicPrev.title = isEmbed ? '플레이리스트 모드에서만 사용할 수 있어요' : '';
-    els.musicNext.title = isEmbed ? '플레이리스트 모드에서만 사용할 수 있어요' : '';
+    if (els.mylistModePanel) els.mylistModePanel.hidden = !isMylist;
+    const noTransport = isEmbed || (isMylist && n === 0);
+    els.musicPrev.disabled = noTransport;
+    els.musicNext.disabled = noTransport;
+    els.musicPrev.title = isEmbed ? '플레이리스트 모드에서만 사용할 수 있어요' : (isMylist && n === 0 ? '플리에 재생할 곡이 없어요' : '');
+    els.musicNext.title = els.musicPrev.title;
     els.transportHint.hidden = !isEmbed;
     if (isEmbed) {
       els.transportHint.textContent = '이전/다음 곡은 플레이리스트 모드에서만 동작해요 · ↺ 처음부터는 임베드 영상을 처음부터 다시 재생합니다.';
@@ -560,10 +681,17 @@
     if (els.autoAdvanceHint) {
       if (isEmbed) {
         els.autoAdvanceHint.textContent = '서버 자동 넘김은 플레이리스트 모드에서만 동작해요.';
+      } else if (isMylist) {
+        if (track) {
+          const durMs = HC.clampTrackDurationMs(track.durationMs);
+          els.autoAdvanceHint.textContent = 'My List 곡 길이: ' + (HC.fmtDurationMs(track.durationMs) || '—') + ' (' + durMs + 'ms) · 곡이 끝나면 플리 안에서 다음 곡으로 넘어가요(전체 반복)';
+        } else {
+          els.autoAdvanceHint.textContent = 'My List 곡 길이: —';
+        }
       } else if (track) {
-        const durMs = HC.trackDurationMs(track);
+        const durMs = HC.trackDurationMs(state.tracks[idx]);
         const started = Number(p.startedAt) > 0 ? '시작 시각 기록됨' : '시작 시각 기록 없음';
-        els.autoAdvanceHint.textContent = '서버 자동 넘김용 길이: ' + (track.duration || '—') + ' (' + durMs + 'ms) · ' + started;
+        els.autoAdvanceHint.textContent = '서버 자동 넘김용 길이: ' + (state.tracks[idx].duration || '—') + ' (' + durMs + 'ms) · ' + started;
       } else {
         els.autoAdvanceHint.textContent = '서버 자동 넘김용 길이: —';
       }
@@ -575,17 +703,31 @@
       els.musicVolOut.textContent = p.volume + '%';
     }
 
-    /* 임베드 입력칸 (사용자가 편집 중이면 덮어쓰지 않음) */
+    /* 임베드 입력칸 (admin — 사용자가 편집 중이면 덮어쓰지 않음) */
     if (!state.embedDirty) {
       const watch = HC.youtubeWatchUrl(p.embedVideoId);
       if (document.activeElement !== els.embedVideoInput) els.embedVideoInput.value = watch;
       if (document.activeElement !== els.embedTitleInput) els.embedTitleInput.value = p.embedTitle || '';
       els.embedLoopCheck.checked = p.embedLoop !== false;
     }
+    /* subadmin 읽기 전용 임베드 안내 */
+    if (els.embedReadonlyTitle) els.embedReadonlyTitle.textContent = HC.embedDisplayTitle(p);
+    if (els.embedReadonlySub) els.embedReadonlySub.textContent = 'YouTube 임베드 · ' + p.embedVideoId + ' · 반복 ' + (p.embedLoop ? 'ON' : 'OFF');
+
+    /* 플리 탭의 단일 임베드 설정 카드 (admin) */
+    if (els.plEmbedVideoInput && !state.embedCardDirty) {
+      const watch2 = HC.youtubeWatchUrl(p.embedVideoId);
+      if (document.activeElement !== els.plEmbedVideoInput) els.plEmbedVideoInput.value = watch2;
+      if (document.activeElement !== els.plEmbedTitleInput) els.plEmbedTitleInput.value = p.embedTitle || '';
+      els.plEmbedLoopCheck.checked = p.embedLoop !== false;
+    }
+    if (els.plEmbedState) {
+      els.plEmbedState.textContent = '현재: ' + HC.embedDisplayTitle(p) + ' · ' + p.embedVideoId + ' · 반복 ' + (p.embedLoop ? 'ON' : 'OFF');
+    }
 
     const sel = els.musicSelect;
     const sig = n + '|' + state.settings.season;
-    if (sel.getAttribute('data-sig') !== sig) {
+    if (curMode === 'list' && sel.getAttribute('data-sig') !== sig) {
       sel.innerHTML = state.tracks.map(function (t, i) {
         return '<option value="' + i + '">' + (i + 1) + '. ' + HC.esc(t.title) +
           (t.duration ? ' (' + HC.esc(t.duration) + ')' : '') + '</option>';
@@ -593,22 +735,54 @@
       sel.setAttribute('data-sig', sig);
       els.musicTrackCount.textContent = n ? '(' + n + '곡)' : '';
     }
-    if (n > 0) sel.value = String(idx);
-    sel.disabled = n === 0 || isEmbed;
+    if (curMode === 'list' && n > 0) sel.value = String(idx);
+    sel.disabled = curMode !== 'list' || n === 0;
+
+    /* My List 모드 패널 (활성 곡만 — soft-delete 곡은 건너뜀) */
+    if (isMylist) {
+      const activePl = pl && pl.deleted !== true ? pl : null;
+      if (els.myListActiveName) els.myListActiveName.textContent = activePl ? activePl.name : (pl && pl.deleted ? pl.name + ' (삭제됨)' : (p.playlistId ? '…' : '—'));
+      const msig = p.playlistId + '|' + list.map(function (t) { return t.videoId + ':' + t.title + ':' + t.durationMs; }).join('~');
+      if (els.myListSelect) {
+        if (els.myListSelect.getAttribute('data-sig') !== msig) {
+          els.myListSelect.innerHTML = list.map(function (t, i) {
+            return '<option value="' + i + '">' + (i + 1) + '. ' + HC.esc(t.title) +
+              (t.durationMs ? ' (' + HC.esc(HC.fmtDurationMs(t.durationMs)) + ')' : '') + '</option>';
+          }).join('');
+          els.myListSelect.setAttribute('data-sig', msig);
+          if (els.myListTrackCount) els.myListTrackCount.textContent = n ? '(' + n + '곡)' : '';
+        }
+        if (n > 0) els.myListSelect.value = String(idx);
+        els.myListSelect.disabled = n === 0;
+      }
+      if (els.myListHint) {
+        if (pl && pl.deleted === true) els.myListHint.textContent = '삭제된 플리예요. 📂 My List 버튼을 눌러 다른 플리를 선택해 주세요.';
+        else if (n === 0) els.myListHint.textContent = '재생할 곡이 없어요. 📂 My List 버튼을 눌러 다른 플리를 선택해 주세요.';
+        else els.myListHint.textContent = '📂 My List 버튼을 다시 누르면 다른 플리를 고를 수 있어요. 곡이 끝나면 플리 안에서 다음 곡으로 넘어가요(전체 반복).';
+      }
+    }
   }
 
   function writePlayer(patch) {
+    patch = patch || {};
     const p = state.settings.player;
-    const n = state.tracks.length;
-    const baseIdx = n > 0 ? HC.mod(p.trackIndex, n) : p.trackIndex;
+    const curMode = currentPlayerMode(p);
+    const patchedMode = patch.mode === 'embed' ? 'embed' : patch.mode === 'mylist' ? 'mylist' : patch.mode === 'list' ? 'list' : curMode;
+    const patchedPlaylistId = patchedMode === 'mylist'
+      ? (patch.playlistId !== undefined ? patch.playlistId : p.playlistId)
+      : '';
+    const baseIdxRaw = Number(p.trackIndex) || 0;
+    const baseList = effectiveTracksFor(patchedMode, patchedPlaylistId);
+    const baseIdx = baseList.length > 0 ? HC.mod(baseIdxRaw, baseList.length) : baseIdxRaw;
     const base = {
-      trackIndex: baseIdx,
+      trackIndex: baseIdxRaw,
       isPlaying: p.isPlaying,
       volume: p.volume,
       command: p.command || '',
       commandSeq: p.commandSeq || 0,
       updatedAt: HC.serverTimestamp(),
-      mode: p.mode === 'embed' ? 'embed' : 'list',
+      mode: patchedMode,
+      playlistId: patchedPlaylistId,
       embedVideoId: p.embedVideoId || HC.DEFAULT_EMBED_VIDEO_ID,
       embedTitle: p.embedTitle || '',
       embedLoop: p.embedLoop !== false,
@@ -616,50 +790,59 @@
       startedAt: Number(p.startedAt) > 0 ? Math.round(Number(p.startedAt)) : HC.serverTimestamp(),
       trackDurationMs: Number(p.trackDurationMs) > 0
         ? HC.clampTrackDurationMs(p.trackDurationMs)
-        : HC.trackDurationMs(n > 0 ? state.tracks[baseIdx] : null),
+        : trackDurationAt(patchedMode, patchedPlaylistId, baseIdx),
       lastAdvanceBy: actorLabel(),
     };
     const next = Object.assign({}, base, patch);
     if (patch.commandSeq === undefined) next.commandSeq = base.commandSeq + 1;
+    next.mode = patchedMode;
+    next.playlistId = patchedPlaylistId;
     next.lastAdvanceBy = actorLabel();
     next.updatedAt = HC.serverTimestamp();
 
-    const nextIdx = n > 0 ? HC.mod(next.trackIndex, n) : next.trackIndex;
+    const nextList = effectiveTracksFor(next.mode, next.playlistId);
+    const nextN = nextList.length;
+    const nextIdx = nextN > 0 ? HC.mod(Number(next.trackIndex) || 0, nextN) : (Number(next.trackIndex) || 0);
     next.trackIndex = nextIdx;
-    /* 곡 변경 · 처음부터(restart) · 새 선택(select: 드롭다운/모드 전환) · 일시정지→재생(resume) → 서버 곡 시계를 지금으로 */
+    /* 곡 변경 · 처음부터(restart) · 새 선택(select: 드롭다운/모드 전환/플리 선택) · 모드·플리 변경 · 일시정지→재생(resume) → 서버 곡 시계를 지금으로 */
     const clockReset = patch.startedAt !== undefined
       || nextIdx !== baseIdx
+      || next.mode !== curMode
+      || (next.mode === 'mylist' && next.playlistId !== p.playlistId)
       || patch.command === 'restart'
       || patch.command === 'select'
-      || (next.mode === 'list' && p.mode === 'embed')
+      || (next.mode === 'list' && curMode === 'embed')
       || (next.isPlaying === true && p.isPlaying !== true);
     if (clockReset) next.startedAt = HC.serverTimestamp();
     if (clockReset || !(Number(next.trackDurationMs) > 0)) {
-      next.trackDurationMs = HC.trackDurationMs(n > 0 ? state.tracks[nextIdx] : null);
+      next.trackDurationMs = trackDurationAt(next.mode, next.playlistId, nextIdx);
     } else {
       next.trackDurationMs = HC.clampTrackDurationMs(next.trackDurationMs);
     }
-    return state.db.ref('settings/player').update(next).catch(function (err) {
+    return state.db.ref('settings/player').update(next).then(function () { return true; }).catch(function (err) {
       HC.toast('음악 제어 실패: ' + friendlyErr(err), 'err');
+      return false;
     });
   }
 
-  /* ── 재생 모드: 플레이리스트 ↔ 단일 YouTube 임베드 ───────────────────── */
+  /* ── 재생 모드: 플레이리스트 ↔ 단일 YouTube 임베드 ↔ My List ──────────── */
   function setPlayerMode(mode) {
+    if (mode === 'mylist') { openMyListModal(); return; }
     const p = state.settings.player;
-    const cur = p.mode === 'embed' ? 'embed' : 'list';
+    const cur = currentPlayerMode(p);
     if (cur === mode) return;
     if (mode === 'embed') {
-      writePlayer({ mode: 'embed', isPlaying: p.isPlaying, command: 'select' });
+      writePlayer({ mode: 'embed', playlistId: '', isPlaying: p.isPlaying, command: 'select' });
       HC.toast('단일 YouTube 임베드 모드로 바꿨어요.', 'ok');
-      if (!p.embedTitle) autoFillEmbedTitle(p.embedVideoId);
+      if (state.role === 'admin' && !p.embedTitle) autoFillEmbedTitle(p.embedVideoId);
     } else {
-      writePlayer({ mode: 'list', isPlaying: p.isPlaying, command: 'select' });
+      writePlayer({ mode: 'list', playlistId: '', isPlaying: p.isPlaying, command: 'select' });
       HC.toast('플레이리스트 모드로 바꿨어요.', 'ok');
     }
   }
 
   async function autoFillEmbedTitle(videoId) {
+    if (state.role !== 'admin') return; /* 임베드 영상·제목은 admin 만 바꿀 수 있다 (규칙) */
     if (state.embedFetching || state.settings.player.embedTitle) return;
     state.embedFetching = true;
     try {
@@ -676,6 +859,7 @@
   }
 
   async function applyEmbed() {
+    if (state.role !== 'admin') return; /* 단일 임베드 영상·제목 변경은 admin ONLY */
     const raw = els.embedVideoInput.value.trim();
     const id = HC.parseYouTubeVideoId(raw);
     if (!id) {
@@ -693,7 +877,8 @@
         if (title) els.embedTitleInput.value = title;
       }
       state.embedDirty = false;
-      await writePlayer({ mode: 'embed', embedVideoId: id, embedTitle: title || '', embedLoop: loop, isPlaying: true, command: 'select' });
+      state.embedCardDirty = false;
+      await writePlayer({ mode: 'embed', playlistId: '', embedVideoId: id, embedTitle: title || '', embedLoop: loop, isPlaying: true, command: 'select' });
       HC.toast(title ? '임베드를 적용했어요: ' + title : '임베드를 적용했어요. (' + id + ')', 'ok');
     } finally {
       els.embedApplyBtn.disabled = false;
@@ -702,9 +887,12 @@
   }
 
   const writeVolumeDebounced = HC.debounce(function (v) {
+    const p = state.settings.player;
     const patch = { volume: Math.round(v), updatedAt: HC.serverTimestamp(), lastAdvanceBy: actorLabel() };
     /* 규칙상 admin/subadmin 은 startedAt > 0 인 완전한 player 모양만 쓸 수 있다 (예전 DB 보호) */
-    if (!(Number(state.settings.player.startedAt) > 0)) patch.startedAt = HC.serverTimestamp();
+    if (!(Number(p.startedAt) > 0)) patch.startedAt = HC.serverTimestamp();
+    /* 예전 DB 에 playlistId 가 없어도 규칙의 hasChildren 을 통과하도록 항상 함께 기록 */
+    patch.playlistId = p.mode === 'mylist' ? p.playlistId : '';
     state.db.ref('settings/player').update(patch).catch(function (err) {
       HC.toast('음량 저장 실패: ' + friendlyErr(err), 'err');
     });
@@ -1215,6 +1403,503 @@
     }).join('');
   }
 
+  /* ══════════════════════════════════════════════════════════════════════
+     커스텀 플리 (list/{playlistId}) — admin ONLY: 플리 탭 + My List 모달
+     · 플리 생성/수정/soft-delete/restore, 곡 인라인 상세 편집 + 곡 soft-delete
+     · My List 모달 선택은 admin · subadmin 모두 가능 (settings/player 만 씀)
+     ══════════════════════════════════════════════════════════════════════ */
+  function playlistTrackEntry(t) {
+    const vid = HC.parseYouTubeVideoId(t.videoId) || '';
+    const dm = Number(t.durationMs) || 0;
+    return {
+      videoId: vid,
+      videoInput: vid ? HC.youtubeWatchUrl(vid) : '',
+      title: t.title || (vid ? 'YouTube · ' + vid : ''),
+      durationInput: dm > 0 ? HC.fmtDurationMs(dm) : '',
+      durationMs: dm > 0 ? dm : 0,
+      deleted: t.deleted === true,
+      deletedAt: Number(t.deletedAt) || 0,
+      deletedBy: typeof t.deletedBy === 'string' ? t.deletedBy : '',
+      _deletedNow: false,
+    };
+  }
+
+  function serializeDraftTracks() {
+    return state.playlistTracks.map(function (t) {
+      const vid = HC.parseYouTubeVideoId(t.videoInput || t.videoId);
+      const title = String(t.title || '').trim().slice(0, HC.MAX_PLAYLIST_TRACK_TITLE_LEN) || ('YouTube · ' + (vid || t.videoId));
+      const dm = Math.max(0, Math.min(HC.PLAYLIST_TRACK_DURATION_MAX_MS, Math.round(Number(t.durationMs) || 0)));
+      const out = { videoId: vid || t.videoId, title: title, durationMs: dm };
+      if (t.deleted === true) {
+        out.deleted = true;
+        out.deletedAt = t._deletedNow ? HC.serverTimestamp() : (Number(t.deletedAt) || Date.now());
+        out.deletedBy = t.deletedBy || state.uid || 'admin';
+      }
+      return out;
+    });
+  }
+
+  function validateDraftTracks() {
+    for (let i = 0; i < state.playlistTracks.length; i++) {
+      const t = state.playlistTracks[i];
+      if (t.deleted === true) continue;
+      const parsed = HC.parseYouTubeVideoId(t.videoInput || t.videoId);
+      if (!parsed) return '#' + (i + 1) + ' 곡의 YouTube 주소나 영상 ID가 올바르지 않아요.';
+      t.videoId = parsed;
+      const title = String(t.title || '').trim();
+      if (!title) return '#' + (i + 1) + ' 곡의 제목을 입력해 주세요.';
+      if (title.length > HC.MAX_PLAYLIST_TRACK_TITLE_LEN) return '#' + (i + 1) + ' 곡의 제목은 120자 이하로 입력해 주세요.';
+      const durRaw = String(t.durationInput || '').trim();
+      if (durRaw) {
+        const ms = HC.parseDurationMs(durRaw);
+        if (!(ms > 0) || ms > HC.PLAYLIST_TRACK_DURATION_MAX_MS) return '#' + (i + 1) + ' 곡의 길이는 M:SS 형식으로 입력해 주세요. (예: 3:45)';
+        t.durationMs = ms;
+      } else {
+        t.durationMs = 0;
+      }
+    }
+    return '';
+  }
+
+  function updatePlVideoChip() {
+    if (!els.plVideoChip) return;
+    const raw = els.plVideoInput.value.trim();
+    if (!raw) { els.plVideoChip.hidden = true; return; }
+    const id = HC.parseYouTubeVideoId(raw);
+    els.plVideoChip.hidden = false;
+    els.plVideoChip.classList.toggle('is-bad', !id);
+    els.plVideoChip.textContent = id ? ('✓ 영상 ID · ' + id) : '✕ 올바른 YouTube 주소가 아니에요';
+  }
+
+  function activeRankMap() {
+    const map = {};
+    let rank = 0;
+    state.playlistTracks.forEach(function (t, i) {
+      if (t.deleted !== true) { rank++; map[i] = rank; }
+    });
+    return map;
+  }
+
+  function renderTrackEditor() {
+    if (!els.plTracksEditor || state.role !== 'admin') return;
+    const total = state.playlistTracks.length;
+    const activeCount = state.playlistTracks.filter(function (t) { return t.deleted !== true; }).length;
+    const hiddenCount = total - activeCount;
+    if (els.plEditorCount) {
+      els.plEditorCount.textContent = total
+        ? ('재생 곡 ' + activeCount + '개' + (hiddenCount > 0 ? ' · 숨김 ' + hiddenCount + '개' : ''))
+        : '곡 0개';
+    }
+    const showDel = !!state.playlistShowDeletedTracks;
+    const visible = [];
+    state.playlistTracks.forEach(function (t, i) {
+      if (t.deleted === true && !showDel) return;
+      visible.push(i);
+    });
+    const ranks = activeRankMap();
+    els.plTracksEditor.innerHTML = visible.map(function (i, vi) {
+      const t = state.playlistTracks[i];
+      const parsed = HC.parseYouTubeVideoId(t.videoInput || t.videoId);
+      const status = parsed
+        ? '<small class="is-ok">✓ 영상 ID · ' + HC.esc(parsed) + '</small>'
+        : '<small class="is-bad">올바른 YouTube 주소나 11자 영상 ID가 아니에요</small>';
+      return '<li class="pl-track-edit' + (t.deleted ? ' is-deleted' : '') + '" data-idx="' + i + '">' +
+        '<span class="pl-track-num">' + (t.deleted ? '숨김' : ranks[i]) + '</span>' +
+        '<label class="pl-ti"><span>노래 제목</span>' +
+          '<input type="text" class="pl-ti-title" maxlength="120" value="' + HC.esc(t.title) + '" placeholder="노래 제목 (1~120자)" aria-label="노래 제목" /></label>' +
+        '<label class="pl-ti"><span>YouTube 주소 또는 v= ID</span>' +
+          '<input type="text" class="pl-ti-video' + (parsed ? '' : ' is-bad') + '" maxlength="200" value="' + HC.esc(t.videoInput || '') + '" spellcheck="false" placeholder="https://www.youtube.com/watch?v=... 또는 11자 ID" aria-label="YouTube 주소 또는 영상 ID" />' + status + '</label>' +
+        '<label class="pl-ti pl-ti-dur"><span>길이 (M:SS)</span>' +
+          '<input type="text" class="pl-ti-duration" maxlength="8" value="' + HC.esc(t.durationInput || '') + '" placeholder="3:45" inputmode="numeric" aria-label="길이" /></label>' +
+        '<div class="pl-track-actions">' +
+          '<button class="pl-ico-btn" type="button" data-pl-track="up" title="위로"' + (vi === 0 ? ' disabled' : '') + ' aria-label="위로">↑</button>' +
+          '<button class="pl-ico-btn" type="button" data-pl-track="down" title="아래로"' + (vi === visible.length - 1 ? ' disabled' : '') + ' aria-label="아래로">↓</button>' +
+          (t.deleted
+            ? '<button class="btn tiny ghost" type="button" data-pl-track="restore">복구</button>'
+            : '<button class="btn tiny danger" type="button" data-pl-track="delete">삭제</button>') +
+        '</div>' +
+      '</li>';
+    }).join('');
+    if (els.plTracksEmpty) {
+      if (total === 0) {
+        els.plTracksEmpty.hidden = false;
+        els.plTracksEmpty.innerHTML = '아직 추가한 곡이 없어요. 위에 YouTube 주소나 영상 ID를 붙여넣고 <b>＋ 곡 추가</b>를 눌러 주세요.';
+      } else if (visible.length === 0) {
+        els.plTracksEmpty.hidden = false;
+        els.plTracksEmpty.innerHTML = '현재 재생할 곡이 없어요. <b>삭제된 곡 보기</b>에서 복원하거나 새 곡을 추가해 주세요.';
+      } else {
+        els.plTracksEmpty.hidden = true;
+      }
+    }
+  }
+
+  function renderPlaylistSection() {
+    if (state.role !== 'admin') return;
+    if (!els.plList) return;
+    const editingPl = state.playlistEditingId ? HC.normalizePlaylist(state.playlists[state.playlistEditingId]) : null;
+    if (els.playlistEditorMode) {
+      els.playlistEditorMode.textContent = state.playlistEditingId
+        ? ('편집 중 · ' + (editingPl ? editingPl.name : (state.playlistName || state.playlistEditingId)))
+        : '새 플리';
+    }
+    if (els.plSaveBtn) els.plSaveBtn.textContent = state.playlistEditingId ? '수정 저장' : '저장';
+    if (els.plCancelEditBtn) els.plCancelEditBtn.hidden = !state.playlistEditingId;
+    if (els.plNameInput && document.activeElement !== els.plNameInput) els.plNameInput.value = state.playlistName || '';
+
+    const entries = Object.keys(state.playlists).map(function (id) {
+      return { id: id, pl: HC.normalizePlaylist(state.playlists[id]) };
+    }).filter(function (x) { return !!x.pl; });
+    entries.sort(function (a, b) { return (b.pl.createdAt || 0) - (a.pl.createdAt || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+    const activeCount = entries.filter(function (x) { return !x.pl.deleted; }).length;
+    const deletedCount = entries.length - activeCount;
+    if (els.playlistCount) {
+      els.playlistCount.textContent = entries.length
+        ? ('활성 ' + activeCount + '개' + (deletedCount > 0 ? ' · 삭제됨 ' + deletedCount + '개' : ''))
+        : '—';
+    }
+    const shown = entries.filter(function (x) { return state.playlistShowDeleted || !x.pl.deleted; });
+    if (!shown.length) {
+      els.plList.innerHTML = entries.length
+        ? '<div class="pl-list-empty">활성 플레이리스트가 없어요. <b>삭제된 플리도 보기</b>에서 복구할 수 있어요.</div>'
+        : '<div class="pl-list-empty">아직 만든 플레이리스트가 없어요. 위에서 첫 플리를 만들어 보세요!</div>';
+      return;
+    }
+    const p = state.settings.player;
+    els.plList.innerHTML = shown.map(function (x) {
+      const pl = x.pl;
+      const activeTracks = HC.playlistActiveTracks(pl);
+      const totalMs = HC.playlistTotalDurationMs(pl);
+      const hiddenTracks = pl.tracks.length - activeTracks.length;
+      const isPlaying = currentPlayerMode(p) === 'mylist' && p.playlistId === x.id && !pl.deleted;
+      const preview = activeTracks.slice(0, 4).map(function (t) { return t.title; }).join(' · ') +
+        (activeTracks.length > 4 ? ' … +' + (activeTracks.length - 4) : '');
+      const badges = (isPlaying ? '<span class="badge playing">현재 재생 중</span>' : '') +
+        (pl.deleted ? '<span class="badge deleted">삭제됨</span>' : '');
+      return '<article class="pl-card' + (state.playlistEditingId === x.id ? ' is-selected' : '') + (pl.deleted ? ' is-deleted' : '') + '" data-pl-id="' + HC.esc(x.id) + '">' +
+        '<div class="pl-card-head"><span class="pl-card-name">' + HC.esc(pl.name) + '</span>' + badges + '</div>' +
+        '<div class="pl-card-meta">' + activeTracks.length + '곡' + (hiddenTracks > 0 ? ' (숨김 ' + hiddenTracks + ')' : '') +
+          (totalMs > 0 ? ' · ' + HC.fmtDurationMs(totalMs) : '') + ' · <code>' + HC.esc(x.id) + '</code></div>' +
+        (preview ? '<div class="pl-card-tracks">' + HC.esc(preview) + '</div>' : '') +
+        '<div class="pl-card-actions">' +
+          (pl.deleted
+            ? '<button class="btn tiny green" type="button" data-pl-action="restore">복구</button>'
+            : '<button class="btn tiny primary" type="button" data-pl-action="play"' + (activeTracks.length ? '' : ' disabled') + '>▶ 재생하기</button>' +
+              '<button class="btn tiny ghost" type="button" data-pl-action="edit">수정</button>' +
+              '<button class="btn tiny danger" type="button" data-pl-action="delete">삭제</button>') +
+        '</div>' +
+      '</article>';
+    }).join('');
+  }
+
+  function selectPlaylistForEdit(id) {
+    if (state.role !== 'admin') return;
+    const pl = HC.normalizePlaylist(state.playlists[id]);
+    if (!pl || pl.deleted === true) return;
+    state.playlistEditingId = id;
+    state.playlistName = pl.name;
+    state.playlistTracks = pl.tracks.map(playlistTrackEntry);
+    state.playlistShowDeletedTracks = false;
+    if (els.plShowDeletedTracks) els.plShowDeletedTracks.checked = false;
+    if (els.plNameInput) els.plNameInput.value = state.playlistName;
+    renderPlaylistSection();
+    renderTrackEditor();
+    if (els.secPlaylistEditor && els.secPlaylistEditor.scrollIntoView) {
+      try { els.secPlaylistEditor.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (_) {}
+    }
+  }
+
+  function resetPlaylistEditor() {
+    state.playlistEditingId = null;
+    state.playlistName = '';
+    state.playlistTracks = [];
+    state.playlistShowDeletedTracks = false;
+    if (els.plShowDeletedTracks) els.plShowDeletedTracks.checked = false;
+    if (els.plNameInput) els.plNameInput.value = '';
+    renderPlaylistSection();
+    renderTrackEditor();
+  }
+
+  function addDraftTrack() {
+    if (state.role !== 'admin') return;
+    const raw = els.plVideoInput.value.trim();
+    const id = HC.parseYouTubeVideoId(raw);
+    if (!id) { HC.toast('올바른 YouTube 주소나 11자 영상 ID를 입력해 주세요.', 'err'); els.plVideoInput.focus(); return; }
+    if (state.playlistTracks.length >= HC.MAX_PLAYLIST_TRACKS) { HC.toast('플리에는 최대 ' + HC.MAX_PLAYLIST_TRACKS + '곡까지 넣을 수 있어요.', 'err'); return; }
+    const titleRaw = els.plTitleInput.value.trim();
+    const autoTitle = !titleRaw;
+    const title = titleRaw ? titleRaw.slice(0, HC.MAX_PLAYLIST_TRACK_TITLE_LEN) : ('YouTube · ' + id);
+    const durRaw = els.plDurationInput.value.trim();
+    let durationMs = 0;
+    if (durRaw) {
+      durationMs = HC.parseDurationMs(durRaw);
+      if (!(durationMs > 0) || durationMs > HC.PLAYLIST_TRACK_DURATION_MAX_MS) { HC.toast('길이는 M:SS 형식으로 입력해 주세요. (예: 3:45)', 'err'); els.plDurationInput.focus(); return; }
+    }
+    state.playlistTracks.push({
+      videoId: id, videoInput: HC.youtubeWatchUrl(id), title: title,
+      durationInput: HC.fmtDurationMs(durationMs), durationMs: durationMs,
+      deleted: false, deletedAt: 0, deletedBy: '', _deletedNow: false,
+    });
+    els.plVideoInput.value = ''; els.plTitleInput.value = ''; els.plDurationInput.value = '';
+    updatePlVideoChip();
+    renderTrackEditor();
+    HC.toast('곡을 추가했어요: ' + title, 'ok');
+    if (autoTitle) {
+      HC.fetchYouTubeTitle(id).then(function (t) {
+        if (!t) return;
+        const idx = state.playlistTracks.findIndex(function (x) { return x.videoId === id && x.title === 'YouTube · ' + id; });
+        if (idx >= 0) { state.playlistTracks[idx].title = t; renderTrackEditor(); }
+      }).catch(function () {});
+    }
+  }
+
+  function softDeleteDraftTrack(idx) {
+    if (state.role !== 'admin') return;
+    const t = state.playlistTracks[idx];
+    if (!t || t.deleted === true) return;
+    if (!window.confirm('이 노래를 플레이리스트에서 삭제(숨김)할까요?\n삭제된 곡 보기에서 복원할 수 있어요.')) return;
+    const id = state.playlistEditingId;
+    const editingExisting = !!(id && state.playlists[id] && state.playlists[id].deleted !== true);
+    if (!editingExisting) {
+      t.deleted = true; t.deletedAt = Date.now(); t.deletedBy = state.uid || 'admin'; t._deletedNow = true;
+      renderTrackEditor();
+      return;
+    }
+    const err = validateDraftTracks();
+    if (err) { HC.toast(err, 'err'); return; }
+    const name = String(state.playlistName || '').trim().slice(0, HC.MAX_PLAYLIST_NAME_LEN) || ((HC.normalizePlaylist(state.playlists[id]) || {}).name) || '';
+    if (!name) { HC.toast('플리 이름을 입력해 주세요. (1~80자)', 'err'); return; }
+    t.deleted = true; t.deletedAt = Date.now(); t.deletedBy = state.uid || 'admin'; t._deletedNow = true;
+    const payload = { name: name, tracks: serializeDraftTracks(), updatedAt: HC.serverTimestamp() };
+    state.db.ref('list/' + id).update(payload).then(function () {
+      state.playlistTracks.forEach(function (x) { x._deletedNow = false; });
+      renderTrackEditor();
+      renderPlaylistSection();
+      HC.toast('노래를 플레이리스트에서 삭제(숨김)했어요.', 'ok');
+    }).catch(function (e) {
+      t.deleted = false; t.deletedAt = 0; t.deletedBy = ''; t._deletedNow = false;
+      HC.toast('노래 삭제 실패: ' + friendlyErr(e), 'err');
+    });
+  }
+
+  function savePlaylist() {
+    if (state.role !== 'admin') return;
+    const name = String(state.playlistName || '').trim().slice(0, HC.MAX_PLAYLIST_NAME_LEN);
+    if (!name) { HC.toast('플리 이름을 입력해 주세요. (1~80자)', 'err'); els.plNameInput.focus(); return; }
+    if (!state.playlistTracks.length) { HC.toast('플리에 넣을 곡을 하나 이상 추가해 주세요.', 'err'); els.plVideoInput.focus(); return; }
+    const err = validateDraftTracks();
+    if (err) { HC.toast(err, 'err'); return; }
+    const activeCount = state.playlistTracks.filter(function (t) { return t.deleted !== true; }).length;
+    const editingId = state.playlistEditingId;
+    const editingExisting = !!(editingId && state.playlists[editingId] && state.playlists[editingId].deleted !== true);
+    els.plSaveBtn.disabled = true;
+    const tracksPayload = serializeDraftTracks();
+    let req;
+    if (editingExisting) {
+      req = state.db.ref('list/' + editingId).update({
+        name: name, tracks: tracksPayload, updatedAt: HC.serverTimestamp(),
+      });
+    } else {
+      const id = (editingId && HC.PLAYLIST_ID_RE.test(editingId) && !state.playlists[editingId]) ? editingId : HC.makePlaylistId();
+      req = state.db.ref('list/' + id).set({
+        name: name, tracks: tracksPayload, deleted: false,
+        createdAt: HC.serverTimestamp(), updatedAt: HC.serverTimestamp(),
+      }).then(function () { state.playlistEditingId = id; });
+    }
+    req.then(function () {
+      state.playlistName = name;
+      state.playlistTracks.forEach(function (x) { x._deletedNow = false; });
+      renderPlaylistSection();
+      renderTrackEditor();
+      HC.toast((editingExisting ? '플리를 수정 저장했어요' : '플리를 저장했어요') + ': ' + name + ' (' + activeCount + '곡)', 'ok');
+    }).catch(function (e) {
+      HC.toast('플리 저장 실패: ' + friendlyErr(e), 'err');
+    }).finally(function () {
+      els.plSaveBtn.disabled = false;
+    });
+  }
+
+  function softDeletePlaylist(id) {
+    if (state.role !== 'admin') return;
+    const pl = HC.normalizePlaylist(state.playlists[id]);
+    if (!pl || pl.deleted === true) return;
+    if (!window.confirm('플리 「' + pl.name + '」를 삭제(숨김)할까요?\n삭제된 플리도 보기에서 복구할 수 있어요.')) return;
+    state.db.ref('list/' + id).update({
+      deleted: true, deletedAt: HC.serverTimestamp(), deletedBy: state.uid, updatedAt: HC.serverTimestamp(),
+    }).then(function () {
+      if (state.playlistEditingId === id) resetPlaylistEditor();
+      HC.toast('플리를 삭제(숨김)했어요. (복구 가능)', 'ok');
+    }).catch(function (e) {
+      HC.toast('플리 삭제 실패: ' + friendlyErr(e), 'err');
+    });
+  }
+
+  function restorePlaylist(id) {
+    if (state.role !== 'admin') return;
+    const pl = HC.normalizePlaylist(state.playlists[id]);
+    if (!pl || pl.deleted !== true) return;
+    state.db.ref('list/' + id).update({
+      deleted: false, updatedAt: HC.serverTimestamp(),
+    }).then(function () {
+      HC.toast('플리를 복구했어요.', 'ok');
+    }).catch(function (e) {
+      HC.toast('플리 복구 실패: ' + friendlyErr(e), 'err');
+    });
+  }
+
+  function handleTrackEditorClick(ev) {
+    if (state.role !== 'admin') return;
+    const btn = ev.target.closest ? ev.target.closest('[data-pl-track]') : null;
+    if (!btn) return;
+    const li = btn.closest('.pl-track-edit');
+    if (!li) return;
+    const idx = Number(li.getAttribute('data-idx'));
+    if (!Number.isFinite(idx) || !state.playlistTracks[idx]) return;
+    const act = btn.getAttribute('data-pl-track');
+    if (act === 'up' || act === 'down') {
+      const showDel = !!state.playlistShowDeletedTracks;
+      const visible = [];
+      state.playlistTracks.forEach(function (t, i) { if (showDel || t.deleted !== true) visible.push(i); });
+      const pos = visible.indexOf(idx);
+      const swapWith = act === 'up' ? visible[pos - 1] : visible[pos + 1];
+      if (pos < 0 || swapWith === undefined) return;
+      const tmp = state.playlistTracks[idx];
+      state.playlistTracks[idx] = state.playlistTracks[swapWith];
+      state.playlistTracks[swapWith] = tmp;
+      renderTrackEditor();
+      return;
+    }
+    if (act === 'delete') { softDeleteDraftTrack(idx); return; }
+    if (act === 'restore') {
+      const t = state.playlistTracks[idx];
+      t.deleted = false; t.deletedAt = 0; t.deletedBy = ''; t._deletedNow = false;
+      renderTrackEditor();
+      HC.toast('곡을 복원했어요. 저장을 누르면 반영돼요.', 'ok');
+    }
+  }
+
+  function handleTrackEditorInput(ev) {
+    if (state.role !== 'admin') return;
+    const input = ev.target;
+    if (!input || !input.closest) return;
+    const li = input.closest('.pl-track-edit');
+    if (!li) return;
+    const idx = Number(li.getAttribute('data-idx'));
+    const t = state.playlistTracks[idx];
+    if (!t) return;
+    if (input.classList.contains('pl-ti-title')) {
+      t.title = input.value;
+    } else if (input.classList.contains('pl-ti-video')) {
+      t.videoInput = input.value;
+      const parsed = HC.parseYouTubeVideoId(input.value);
+      if (parsed) t.videoId = parsed;
+      input.classList.toggle('is-bad', !parsed);
+      const small = input.parentElement ? input.parentElement.querySelector('small') : null;
+      if (small) {
+        small.classList.toggle('is-ok', !!parsed);
+        small.classList.toggle('is-bad', !parsed);
+        small.textContent = parsed ? ('✓ 영상 ID · ' + parsed) : '올바른 YouTube 주소나 11자 영상 ID가 아니에요';
+      }
+    } else if (input.classList.contains('pl-ti-duration')) {
+      t.durationInput = input.value;
+      t.durationMs = HC.parseDurationMs(input.value) || 0;
+    }
+  }
+
+  function handlePlaylistListClick(ev) {
+    if (state.role !== 'admin') return;
+    const btn = ev.target.closest ? ev.target.closest('[data-pl-action]') : null;
+    if (btn) {
+      const card = btn.closest('.pl-card');
+      const id = card ? card.getAttribute('data-pl-id') : '';
+      if (!id) return;
+      const act = btn.getAttribute('data-pl-action');
+      if (act === 'play') selectMyListPlaylist(id);
+      else if (act === 'edit') selectPlaylistForEdit(id);
+      else if (act === 'delete') softDeletePlaylist(id);
+      else if (act === 'restore') restorePlaylist(id);
+      return;
+    }
+    const card = ev.target.closest ? ev.target.closest('.pl-card') : null;
+    if (!card) return;
+    if (card.classList.contains('is-deleted')) return;
+    const id = card.getAttribute('data-pl-id');
+    if (id) selectPlaylistForEdit(id);
+  }
+
+  function saveEmbedFromPlaylistCard(andPlay) {
+    if (state.role !== 'admin') return;
+    const raw = els.plEmbedVideoInput.value.trim();
+    const id = HC.parseYouTubeVideoId(raw);
+    if (!id) { HC.toast('올바른 YouTube 주소나 11자 영상 ID를 입력해 주세요.', 'err'); els.plEmbedVideoInput.focus(); return; }
+    const title = els.plEmbedTitleInput.value.trim().slice(0, HC.MAX_EMBED_TITLE_LEN);
+    if (!title) { HC.toast('영상 제목을 1~120자로 입력해 주세요.', 'err'); els.plEmbedTitleInput.focus(); return; }
+    const loop = els.plEmbedLoopCheck.checked;
+    const btn = andPlay ? els.plEmbedSavePlayBtn : els.plEmbedSaveBtn;
+    if (btn) btn.disabled = true;
+    state.embedCardDirty = false;
+    state.embedDirty = false;
+    const patch = { embedVideoId: id, embedTitle: title, embedLoop: loop };
+    if (andPlay) { patch.mode = 'embed'; patch.isPlaying = true; patch.command = 'select'; }
+    writePlayer(patch).then(function (ok) {
+      if (ok) HC.toast(andPlay ? '단일 임베드 설정을 저장하고 바로 재생을 시작했어요.' : ('단일 임베드 설정을 저장했어요: ' + title), 'ok');
+    }).finally(function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  /* ── My List 플리 선택 모달 (admin · subadmin) ──────────────────────────── */
+  function openMyListModal() {
+    if (!els.myListModal) return;
+    if (state.role !== 'admin' && state.role !== 'subadmin') return;
+    state.modalOpen = true;
+    renderMyListModal();
+    els.myListModal.hidden = false;
+    document.body.classList.add('hc-modal-open');
+    if (els.myListModalClose) { try { els.myListModalClose.focus({ preventScroll: true }); } catch (_) {} }
+  }
+  function closeMyListModal() {
+    if (!els.myListModal || els.myListModal.hidden) { state.modalOpen = false; return; }
+    state.modalOpen = false;
+    els.myListModal.hidden = true;
+    document.body.classList.remove('hc-modal-open');
+  }
+  function renderMyListModal() {
+    if (!els.myListRows) return;
+    const p = state.settings.player;
+    const entries = Object.keys(state.playlists).map(function (id) {
+      return { id: id, pl: HC.normalizePlaylist(state.playlists[id]) };
+    }).filter(function (x) { return x.pl && x.pl.deleted !== true; })
+      .sort(function (a, b) { return (a.pl.createdAt || 0) - (b.pl.createdAt || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
+    const empty = entries.length === 0;
+    els.myListRows.innerHTML = entries.map(function (x) {
+      const n = HC.playlistActiveTracks(x.pl).length;
+      const total = HC.fmtDurationMs(HC.playlistTotalDurationMs(x.pl));
+      const current = currentPlayerMode(p) === 'mylist' && p.playlistId === x.id;
+      return '<button class="my-list-row' + (current ? ' is-current' : '') + '" type="button" data-pl-id="' + HC.esc(x.id) + '" aria-pressed="' + (current ? 'true' : 'false') + '">' +
+        '<span class="my-list-row-main">' +
+          '<span class="my-list-row-name">' + HC.esc(x.pl.name) + (current ? ' <span class="badge playing">현재 재생 중</span>' : '') + '</span>' +
+          '<span class="my-list-row-meta">' + n + '곡' + (total ? ' · ' + total : '') + '</span>' +
+        '</span>' +
+        '<span class="my-list-row-play">' + (current ? '다시 재생' : '선택 재생') + '</span>' +
+      '</button>';
+    }).join('');
+    els.myListRows.hidden = empty;
+    if (els.myListEmpty) els.myListEmpty.hidden = !empty;
+    if (els.myListGoCreateBtn) els.myListGoCreateBtn.hidden = state.role !== 'admin';
+  }
+  function selectMyListPlaylist(id) {
+    if (state.role !== 'admin' && state.role !== 'subadmin') return Promise.resolve(false);
+    const pl = HC.normalizePlaylist(state.playlists[id]);
+    if (!pl || pl.deleted === true) { HC.toast('이 플리는 재생할 수 없어요.', 'err'); return Promise.resolve(false); }
+    const tracks = HC.playlistActiveTracks(pl);
+    if (!tracks.length) { HC.toast('플리에 재생할 곡이 없어요.', 'err'); return Promise.resolve(false); }
+    closeMyListModal();
+    return writePlayer({ mode: 'mylist', playlistId: id, trackIndex: 0, isPlaying: true, command: 'select', startedAt: HC.serverTimestamp() }).then(function (ok) {
+      if (ok) HC.toast('플리 「' + pl.name + '」 재생을 시작했어요.', 'ok');
+      return ok;
+    });
+  }
+
   /* ── 이벤트 연결 ──────────────────────────────────────────────────────── */
   function wireEvents() {
     /* 로그인 / 로그아웃 */
@@ -1243,6 +1928,7 @@
     /* 음악 — 재생 모드 */
     els.modeList.addEventListener('click', function () { setPlayerMode('list'); });
     els.modeEmbed.addEventListener('click', function () { setPlayerMode('embed'); });
+    if (els.modeMylist) els.modeMylist.addEventListener('click', function () { setPlayerMode('mylist'); });
     els.embedApplyBtn.addEventListener('click', applyEmbed);
     els.embedVideoInput.addEventListener('input', function () { state.embedDirty = true; });
     els.embedTitleInput.addEventListener('input', function () { state.embedDirty = true; });
@@ -1253,25 +1939,92 @@
       if (ev.key === 'Enter') { ev.preventDefault(); applyEmbed(); }
     });
     els.embedLoopCheck.addEventListener('change', function () {
+      if (state.role !== 'admin') { /* subadmin 은 embedLoop 변경 불가 (규칙) */
+        renderPlayerSection();
+        return;
+      }
       const checked = els.embedLoopCheck.checked;
-      /* writePlayer 로 통일 — subadmin 도 lastAdvanceBy 'subadmin' · 완전한 player 모양으로 쓸 수 있다 */
+      /* writePlayer 로 통일 — admin 만 embed* 변경 가능 */
       writePlayer({ embedLoop: checked });
     });
+
+    /* My List 모드 패널 */
+    if (els.myListChangeBtn) els.myListChangeBtn.addEventListener('click', openMyListModal);
+    if (els.myListSelect) els.myListSelect.addEventListener('change', function () {
+      const p = state.settings.player;
+      if (currentPlayerMode(p) !== 'mylist') return;
+      const list = effectiveTracksFor('mylist', p.playlistId);
+      const idx = Number(els.myListSelect.value);
+      if (!Number.isFinite(idx) || !list.length) return;
+      writePlayer({ trackIndex: idx, isPlaying: true, command: 'select' });
+    });
+
+    /* My List 플리 선택 모달 */
+    if (els.myListModal) {
+      if (els.myListModalClose) els.myListModalClose.addEventListener('click', closeMyListModal);
+      els.myListModal.addEventListener('click', function (ev) {
+        if (ev.target === els.myListModal) closeMyListModal();
+      });
+      if (els.myListRows) els.myListRows.addEventListener('click', function (ev) {
+        const row = ev.target.closest ? ev.target.closest('.my-list-row[data-pl-id]') : null;
+        if (!row) return;
+        selectMyListPlaylist(row.getAttribute('data-pl-id'));
+      });
+      if (els.myListGoCreateBtn) els.myListGoCreateBtn.addEventListener('click', function () {
+        closeMyListModal();
+        if (state.role === 'admin') activateTab('playlists', { smooth: true });
+      });
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && state.modalOpen) { ev.preventDefault(); closeMyListModal(); }
+      });
+    }
+
+    /* 플리 · Playlist 탭 (admin ONLY) */
+    if (els.plNameInput) els.plNameInput.addEventListener('input', function () { state.playlistName = els.plNameInput.value; });
+    if (els.plVideoInput) {
+      els.plVideoInput.addEventListener('input', updatePlVideoChip);
+      els.plVideoInput.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addDraftTrack(); } });
+    }
+    if (els.plTitleInput) els.plTitleInput.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addDraftTrack(); } });
+    if (els.plDurationInput) els.plDurationInput.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); addDraftTrack(); } });
+    if (els.plAddTrackBtn) els.plAddTrackBtn.addEventListener('click', addDraftTrack);
+    if (els.plTracksEditor) {
+      els.plTracksEditor.addEventListener('click', handleTrackEditorClick);
+      els.plTracksEditor.addEventListener('input', handleTrackEditorInput);
+    }
+    if (els.plSaveBtn) els.plSaveBtn.addEventListener('click', savePlaylist);
+    if (els.plCancelEditBtn) els.plCancelEditBtn.addEventListener('click', resetPlaylistEditor);
+    if (els.plShowDeletedTracks) els.plShowDeletedTracks.addEventListener('change', function () {
+      state.playlistShowDeletedTracks = els.plShowDeletedTracks.checked;
+      renderTrackEditor();
+    });
+    if (els.plShowDeleted) els.plShowDeleted.addEventListener('change', function () {
+      state.playlistShowDeleted = els.plShowDeleted.checked;
+      renderPlaylistSection();
+    });
+    if (els.plList) els.plList.addEventListener('click', handlePlaylistListClick);
+    if (els.plEmbedVideoInput) els.plEmbedVideoInput.addEventListener('input', function () { state.embedCardDirty = true; });
+    if (els.plEmbedTitleInput) els.plEmbedTitleInput.addEventListener('input', function () { state.embedCardDirty = true; });
+    if (els.plEmbedLoopCheck) els.plEmbedLoopCheck.addEventListener('change', function () { state.embedCardDirty = true; });
+    if (els.plEmbedSaveBtn) els.plEmbedSaveBtn.addEventListener('click', function () { saveEmbedFromPlaylistCard(false); });
+    if (els.plEmbedSavePlayBtn) els.plEmbedSavePlayBtn.addEventListener('click', function () { saveEmbedFromPlaylistCard(true); });
 
     if (els.playerErrorList) els.playerErrorList.addEventListener('click', handlePlayerErrorAction);
 
     /* 음악 */
     els.musicPrev.addEventListener('click', function () {
       const p = state.settings.player;
-      const n = state.tracks.length;
+      const list = effectiveTracksFor(currentPlayerMode(p), p.playlistId);
+      const n = list.length;
       if (!n || p.mode === 'embed') return;
-      writePlayer({ trackIndex: HC.mod(p.trackIndex - 1, n), isPlaying: true, command: 'prev' });
+      writePlayer({ trackIndex: HC.mod((Number(p.trackIndex) || 0) - 1, n), isPlaying: true, command: 'prev' });
     });
     els.musicNext.addEventListener('click', function () {
       const p = state.settings.player;
-      const n = state.tracks.length;
+      const list = effectiveTracksFor(currentPlayerMode(p), p.playlistId);
+      const n = list.length;
       if (!n || p.mode === 'embed') return;
-      writePlayer({ trackIndex: HC.mod(p.trackIndex + 1, n), isPlaying: true, command: 'next' });
+      writePlayer({ trackIndex: HC.mod((Number(p.trackIndex) || 0) + 1, n), isPlaying: true, command: 'next' });
     });
     els.musicToggle.addEventListener('click', function () {
       const p = state.settings.player;
@@ -1289,7 +2042,7 @@
     });
     els.musicSelect.addEventListener('change', function () {
       const idx = Number(els.musicSelect.value);
-      if (!Number.isFinite(idx) || !state.tracks.length || state.settings.player.mode === 'embed') return;
+      if (!Number.isFinite(idx) || !state.tracks.length || state.settings.player.mode !== 'list') return;
       writePlayer({ trackIndex: idx, isPlaying: true, command: 'select' });
     });
 
@@ -1558,6 +2311,23 @@
       t.classList.toggle('active', t.getAttribute('data-filter') === 'all');
     });
 
+    /* 플리 편집기·모달 초기화 */
+    state.playlists = {};
+    state.playlistsLoaded = false;
+    state.playlistEditingId = null;
+    state.playlistName = '';
+    state.playlistTracks = [];
+    state.playlistShowDeletedTracks = false;
+    state.playlistShowDeleted = false;
+    state.embedCardDirty = false;
+    closeMyListModal();
+    if (els.plShowDeleted) els.plShowDeleted.checked = false;
+    if (els.plShowDeletedTracks) els.plShowDeletedTracks.checked = false;
+    if (els.plNameInput) els.plNameInput.value = '';
+    if (els.plVideoInput) els.plVideoInput.value = '';
+    if (els.plVideoChip) els.plVideoChip.hidden = true;
+    if (state.role === 'admin') { renderPlaylistSection(); renderTrackEditor(); }
+
     /* settings */
     const settingsRef = state.db.ref('settings');
     onVal(settingsRef, 'value', function (snap) {
@@ -1566,6 +2336,18 @@
       state.settings = HC.normalizeSettings(snap.val());
       state.booted = true;
       renderAll(hadSettings && prevSeason !== state.settings.season);
+    });
+
+    /* list — 관리자가 만든 플리 목록 (공개 읽기 · 모든 역할 읽기 가능, 쓰기는 admin 만)
+       admin 은 플리 탭·목록, admin·subadmin 은 My List 모달에서 사용한다. */
+    const listRef = state.db.ref('list');
+    onVal(listRef, 'value', function (snap) {
+      const obj = snap.val();
+      state.playlists = obj && typeof obj === 'object' ? obj : {};
+      state.playlistsLoaded = true;
+      renderPlayerSection();
+      if (state.role === 'admin') renderPlaylistSection();
+      renderMyListModal();
     });
 
     /* ipBans — admin 전용 읽기 (subadmin 은 구독하지 않아 PERMISSION_DENIED 0건) */
@@ -1597,6 +2379,7 @@
         state.notesSeason = null;
         state.notesListener = null;
         state.logsListener = null;
+        closeMyListModal();
         applyRoleUi(null);
         showView('login');
         return;

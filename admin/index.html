@@ -9,8 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-<link rel="stylesheet" href="../css/base.css?v=20261220b" />
-<link rel="stylesheet" href="../css/admin.css?v=20261220b" />
+<link rel="stylesheet" href="../css/base.css?v=20261220c" />
+<link rel="stylesheet" href="../css/admin.css?v=20261220c" />
 </head>
 <body class="admin-page">
 
@@ -75,6 +75,7 @@
     <!-- 탭 내비게이션 (가로 스크롤 · 모바일에서도 페이지 넘침 없음) -->
     <nav class="admin-tabs" id="adminTabs" role="tablist" aria-label="관리자 메뉴">
       <button class="admin-tab is-active" type="button" role="tab" id="tabMusic" data-tab="music" aria-selected="true" aria-controls="panelMusic" tabindex="0">🎵 음악·배경<span class="tab-badge" id="tabMusicBadge" hidden>0</span></button>
+      <button class="admin-tab admin-only" type="button" role="tab" id="tabPlaylists" data-tab="playlists" aria-selected="false" aria-controls="panelPlaylists" tabindex="-1">🎶 플리 · Playlist</button>
       <button class="admin-tab" type="button" role="tab" id="tabFront" data-tab="front" aria-selected="false" aria-controls="panelFront" tabindex="-1">🎛 전자칠판</button>
       <button class="admin-tab admin-only" type="button" role="tab" id="tabSettings" data-tab="settings" aria-selected="false" aria-controls="panelSettings" tabindex="-1">⚙️ 설정</button>
       <button class="admin-tab" type="button" role="tab" id="tabNotes" data-tab="notes" aria-selected="false" aria-controls="panelNotes" tabindex="-1">💌 쪽지<span class="tab-badge" id="tabNotesBadge" hidden>0</span></button>
@@ -109,9 +110,10 @@
           <div class="mn-artist" id="musicArtist">—</div>
         </div>
 
-        <div class="mode-switch" id="modeSwitch" role="radiogroup" aria-label="재생 모드">
+        <div class="mode-switch mode-switch-3" id="modeSwitch" role="radiogroup" aria-label="재생 모드">
           <button class="mode-btn active" id="modeList" type="button" role="radio" aria-checked="true" data-mode="list">🎵 플레이리스트 <small>list.txt · 51곡</small></button>
-          <button class="mode-btn" id="modeEmbed" type="button" role="radio" aria-checked="false" data-mode="embed">▶ 단일 YouTube 임베드</button>
+          <button class="mode-btn" id="modeEmbed" type="button" role="radio" aria-checked="false" data-mode="embed">▶ 단일 YouTube 임베드 <small>임베드 영상</small></button>
+          <button class="mode-btn" id="modeMylist" type="button" role="radio" aria-checked="false" data-mode="mylist" aria-haspopup="dialog" aria-controls="myListModal">📂 My List <small>커스텀 플리</small></button>
         </div>
 
         <div class="btn-row">
@@ -137,20 +139,40 @@
         </div>
 
         <div id="embedModePanel" class="mode-panel" hidden>
-          <label class="field">
-            <span>YouTube 주소 또는 영상 ID <small>(watch · youtu.be · embed · shorts 모두 가능)</small></span>
-            <input type="text" id="embedVideoInput" maxlength="200" placeholder="https://www.youtube.com/watch?v=q-ZFpbrokMg" spellcheck="false" />
-          </label>
-          <label class="field">
-            <span>표시할 제목 <small>(비워 두면 YouTube 제목을 자동으로 가져와요)</small></span>
-            <input type="text" id="embedTitleInput" maxlength="120" placeholder="예: 캐럴 모음 · 편안한 크리스마스 음악" />
-          </label>
-          <label class="check-row">
-            <input type="checkbox" id="embedLoopCheck" checked />
-            <span>영상이 끝나면 처음부터 다시 반복 (loop)</span>
-          </label>
-          <button class="btn primary" id="embedApplyBtn" type="button">임베드 적용 · 저장</button>
+          <div class="embed-editor admin-only" id="embedEditor">
+            <label class="field">
+              <span>YouTube 주소 또는 영상 ID <small>(watch · youtu.be · embed · shorts 모두 가능)</small></span>
+              <input type="text" id="embedVideoInput" maxlength="200" placeholder="https://www.youtube.com/watch?v=q-ZFpbrokMg" spellcheck="false" />
+            </label>
+            <label class="field">
+              <span>표시할 제목 <small>(비워 두면 YouTube 제목을 자동으로 가져와요)</small></span>
+              <input type="text" id="embedTitleInput" maxlength="120" placeholder="예: 캐럴 모음 · 편안한 크리스마스 음악" />
+            </label>
+            <label class="check-row">
+              <input type="checkbox" id="embedLoopCheck" checked />
+              <span>영상이 끝나면 처음부터 다시 반복 (loop)</span>
+            </label>
+            <button class="btn primary" id="embedApplyBtn" type="button">임베드 적용 · 저장</button>
+          </div>
+          <div class="embed-readonly-note" id="embedReadonlyNote" hidden>
+            <div class="ern-title" id="embedReadonlyTitle">—</div>
+            <div class="ern-sub" id="embedReadonlySub">—</div>
+            <p class="hint">단일 임베드 영상의 주소·제목은 <b>관리자(admin)</b>가 <b>🎶 플리 · Playlist → 단일 YouTube 임베드 설정</b>에서 바꿀 수 있어요. 여기서는 재생/일시정지·음량만 조절할 수 있어요.</p>
+          </div>
           <p class="hint">한 영상만 계속 재생합니다. ▶ 재생/⏸ 일시정지 · 음량 · ↺ 처음부터는 위 공통 버튼을 사용하고, 이전/다음 곡은 플레이리스트 모드에서만 동작해요.</p>
+        </div>
+
+        <div id="mylistModePanel" class="mode-panel" hidden>
+          <div class="mylist-active-head">
+            <span class="mylist-active-label">현재 플리</span>
+            <strong class="mylist-active-name" id="myListActiveName">—</strong>
+            <button class="btn ghost sm" id="myListChangeBtn" type="button">📂 다른 플리 선택</button>
+          </div>
+          <label class="field">
+            <span>플리 곡 선택 <small id="myListTrackCount"></small></span>
+            <select id="myListSelect"></select>
+          </label>
+          <p class="hint" id="myListHint">📂 My List 버튼을 다시 누르면 다른 플리를 고를 수 있어요. 곡이 끝나면 플리 안에서 다음 곡으로 넘어가요(전체 반복).</p>
         </div>
       </section>
 
@@ -166,6 +188,90 @@
           <button class="btn ghost" id="bgNext" type="button">다음 배경 →</button>
         </div>
         <p class="hint">전자칠판 배경이 실시간으로 바뀌어요. 파일은 <code>{시즌}/background/</code> 와 <code>manifest.json</code> 으로 관리됩니다.</p>
+      </section>
+
+    </div>
+
+    <!-- ══ 탭 1-B · 🎶 플리 · Playlist (admin ONLY) ══════════════════ -->
+    <div class="tab-panel admin-grid admin-only" id="panelPlaylists" data-panel="playlists" role="tabpanel" aria-labelledby="tabPlaylists" hidden>
+
+      <!-- 플리 편집 (새 플리 만들기 · 선택한 플리 인라인 상세 편집) -->
+      <section class="card admin-sec" id="secPlaylistEditor" aria-labelledby="hPlaylistEditor">
+        <div class="sec-head">
+          <h2 id="hPlaylistEditor">🎶 플리 편집</h2>
+          <span class="sec-sub" id="playlistEditorMode">새 플리</span>
+        </div>
+        <label class="field">
+          <span>플리 이름 <small>(1~80자)</small></span>
+          <input type="text" id="plNameInput" maxlength="80" placeholder="예: 크리스마스 캐럴 모음" autocomplete="off" />
+        </label>
+        <div class="pl-add-grid">
+          <label class="field pl-add-url">
+            <span>YouTube 주소 또는 영상 ID <small>(?v= · youtu.be · /embed/ · /shorts/ · 11자 ID)</small></span>
+            <input type="text" id="plVideoInput" maxlength="200" placeholder="https://www.youtube.com/watch?v=q-ZFpbrokMg" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>곡 제목 <small>(선택)</small></span>
+            <input type="text" id="plTitleInput" maxlength="120" placeholder="비우면 YouTube · ID 로 저장" />
+          </label>
+          <label class="field pl-dur">
+            <span>길이 <small>(M:SS)</small></span>
+            <input type="text" id="plDurationInput" maxlength="8" placeholder="3:45" inputmode="numeric" />
+          </label>
+        </div>
+        <div class="pl-add-foot">
+          <span class="pl-video-chip" id="plVideoChip" hidden></span>
+          <button class="btn primary sm" id="plAddTrackBtn" type="button">＋ 곡 추가</button>
+        </div>
+        <div class="pl-editor-bar">
+          <span class="pl-editor-count" id="plEditorCount">곡 0개</span>
+          <label class="check-row pl-show-deleted"><input type="checkbox" id="plShowDeletedTracks" /> <span>삭제된 곡 보기</span></label>
+        </div>
+        <ul class="pl-tracks" id="plTracksEditor"></ul>
+        <p class="hint" id="plTracksEmpty">아직 추가한 곡이 없어요. 위에 YouTube 주소나 영상 ID를 붙여넣고 <b>＋ 곡 추가</b>를 눌러 주세요.</p>
+        <div class="btn-row">
+          <button class="btn primary" id="plSaveBtn" type="button">저장</button>
+          <button class="btn ghost" id="plCancelEditBtn" type="button" hidden>새 플리로 취소</button>
+        </div>
+        <p class="hint">노래 제목 · YouTube 주소 · 길이를 각 줄에서 바로 고칠 수 있어요. 곡 오른쪽 <b>삭제</b>는 확인 후 숨김(soft delete) 처리되고, <b>삭제된 곡 보기</b>에서 복원할 수 있어요.</p>
+      </section>
+
+      <!-- 만든 플리 목록 -->
+      <section class="card admin-sec" id="secPlaylistList" aria-labelledby="hPlaylistList">
+        <div class="sec-head">
+          <h2 id="hPlaylistList">📚 만든 플리 목록</h2>
+          <span class="sec-sub" id="playlistCount">—</span>
+        </div>
+        <label class="check-row"><input type="checkbox" id="plShowDeleted" /> <span>삭제된 플리도 보기</span></label>
+        <div class="pl-list" id="plList"></div>
+      </section>
+
+      <!-- 단일 YouTube 임베드 설정 (admin ONLY) -->
+      <section class="card admin-sec wide" id="secEmbedSettings" aria-labelledby="hEmbedSettings">
+        <div class="sec-head">
+          <h2 id="hEmbedSettings">▶ 단일 YouTube 임베드 설정</h2>
+          <span class="sec-sub" id="plEmbedState">—</span>
+        </div>
+        <p class="hint">🎵 음악·배경의 <b>▶ 단일 YouTube 임베드</b> 모드에서 재생할 영상은 <b>관리자(admin)</b>만 바꿀 수 있어요. 서브어드민은 고른 임베드 영상을 재생·일시정지·음량 조절만 할 수 있어요.</p>
+        <div class="pl-embed-grid">
+          <label class="field">
+            <span>YouTube 주소 또는 영상 ID <small>(?v= · youtu.be · /embed/ · /shorts/ · 11자 ID)</small></span>
+            <input type="text" id="plEmbedVideoInput" maxlength="200" placeholder="https://www.youtube.com/watch?v=q-ZFpbrokMg" spellcheck="false" />
+          </label>
+          <label class="field">
+            <span>영상 제목 <small>(1~120자)</small></span>
+            <input type="text" id="plEmbedTitleInput" maxlength="120" placeholder="예: 캐럴 모음 · 편안한 크리스마스 음악" />
+          </label>
+        </div>
+        <label class="check-row">
+          <input type="checkbox" id="plEmbedLoopCheck" checked />
+          <span>영상이 끝나면 처음부터 다시 반복 (loop)</span>
+        </label>
+        <div class="btn-row">
+          <button class="btn primary" id="plEmbedSaveBtn" type="button">저장</button>
+          <button class="btn ghost" id="plEmbedSavePlayBtn" type="button">저장 후 바로 재생</button>
+        </div>
+        <p class="hint" id="plEmbedHint">저장하면 🎵 음악·배경의 단일 임베드 모드에 바로 반영돼요.</p>
       </section>
 
     </div>
@@ -392,13 +498,29 @@
   </section>
 </div>
 
+<!-- ══ My List 플리 선택 모달 (admin · subadmin) ═════════════════════════ -->
+<div class="hc-modal-backdrop" id="myListModal" hidden>
+  <div class="hc-modal" role="dialog" aria-modal="true" aria-labelledby="myListModalTitle">
+    <div class="hc-modal-head">
+      <h3 id="myListModalTitle">📂 My List · 플리 선택</h3>
+      <button class="hc-modal-close" id="myListModalClose" type="button" aria-label="닫기">✕</button>
+    </div>
+    <p class="hint hc-modal-sub">재생할 플리를 고르면 바로 재생을 시작해요. <b>현재 재생 중</b> 표시된 플리가 지금 재생 중인 플리예요. My List 버튼을 다시 누르면 언제든 다른 플리를 고를 수 있어요.</p>
+    <div class="my-list-rows" id="myListRows"></div>
+    <div class="my-list-empty" id="myListEmpty" hidden>
+      <p>아직 만든 플레이리스트가 없어요.</p>
+      <button class="btn primary sm admin-only" id="myListGoCreateBtn" type="button">플리 탭에서 만들기</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast-host" aria-live="polite"></div>
 
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script src="../js/common.js?v=20261220b"></script>
-<script src="../js/admin.js?v=20261220b"></script>
+<script src="../js/common.js?v=20261220c"></script>
+<script src="../js/admin.js?v=20261220c"></script>
 </body>
 </html>

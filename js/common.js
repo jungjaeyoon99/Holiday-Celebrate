@@ -18,6 +18,12 @@
   HC.SEASON_RE = /^[a-z0-9_-]{1,24}$/;
   HC.DEFAULT_EMBED_VIDEO_ID = 'q-ZFpbrokMg';
   HC.MAX_EMBED_TITLE_LEN = 120;
+  /* 커스텀 플리(My List) — database.rules.json 의 list/$playlistId · tracks/$trackId 검증 범위와 동일 */
+  HC.PLAYLIST_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  HC.MAX_PLAYLIST_NAME_LEN = 80;
+  HC.MAX_PLAYLIST_TRACK_TITLE_LEN = 120;
+  HC.PLAYLIST_TRACK_DURATION_MAX_MS = 3600000;
+  HC.MAX_PLAYLIST_TRACKS = 100;
   /* 곡 길이(ms) 검증 범위 — database.rules.json 의 settings/player.trackDurationMs 와 동일해야 합니다.
      christmas/song/list.txt 51곡 실제 길이: 최소 2:11(131000ms) ~ 최대 4:33(273000ms) */
   HC.TRACK_DURATION_MIN_MS = 30000;
@@ -138,7 +144,7 @@
       limits: { maxNotesPerIp: 0, maxNotesPerName: 0 },
       player: {
         trackIndex: 0, isPlaying: false, volume: 70, command: '', commandSeq: 0,
-        mode: 'list', embedVideoId: HC.DEFAULT_EMBED_VIDEO_ID, embedTitle: '', embedLoop: true,
+        mode: 'list', playlistId: '', embedVideoId: HC.DEFAULT_EMBED_VIDEO_ID, embedTitle: '', embedLoop: true,
         startedAt: 0, trackDurationMs: 0, lastAdvanceBy: '',
       },
       background: { index: 0 },
@@ -203,7 +209,9 @@
         volume: Number.isFinite(volRaw) ? Math.round(HC.clamp(volRaw, 0, 100)) : 70,
         command: typeof player.command === 'string' ? player.command : '',
         commandSeq: intOr(player.commandSeq, 0),
-        mode: player.mode === 'embed' ? 'embed' : 'list',
+        mode: player.mode === 'embed' ? 'embed' : player.mode === 'mylist' ? 'mylist' : 'list',
+        /* 예전 DB 에 playlistId 가 없어도 '' 로 안전하게 호환 */
+        playlistId: typeof player.playlistId === 'string' && HC.PLAYLIST_ID_RE.test(player.playlistId) ? player.playlistId : '',
         embedVideoId: embedId,
         embedTitle: embedTitle,
         embedLoop: player.embedLoop !== false,
@@ -254,6 +262,88 @@
   HC.youtubeWatchUrl = function (id) {
     const vid = HC.parseYouTubeVideoId(id) || HC.DEFAULT_EMBED_VIDEO_ID;
     return 'https://www.youtube.com/watch?v=' + vid;
+  };
+
+  /* ── 커스텀 플리(My List) helpers ─────────────────────────────────────── */
+  HC.makePlaylistId = function () {
+    return 'pl_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  };
+
+  /* durationMs → 'M:SS' (1시간 이상은 'H:MM:SS', 0/없음은 '') */
+  HC.fmtDurationMs = function (ms) {
+    const n = Math.round(Number(ms) || 0);
+    if (!(n > 0)) return '';
+    const total = Math.floor(n / 1000);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return h > 0 ? (h + ':' + pad2(m) + ':' + pad2(s)) : (m + ':' + pad2(s));
+  };
+
+  /* 플리 곡 하나 정규화 — { videoId, title, durationMs, deleted, deletedAt, deletedBy } (실패 시 null) */
+  HC.normalizePlaylistTrack = function (raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const videoId = HC.parseYouTubeVideoId(raw.videoId);
+    if (!videoId) return null;
+    let title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (!title) title = 'YouTube · ' + videoId;
+    title = title.slice(0, HC.MAX_PLAYLIST_TRACK_TITLE_LEN);
+    const dmRaw = Number(raw.durationMs);
+    const durationMs = Number.isFinite(dmRaw) && dmRaw > 0
+      ? Math.round(Math.min(HC.PLAYLIST_TRACK_DURATION_MAX_MS, dmRaw))
+      : 0;
+    const track = { videoId: videoId, title: title, durationMs: durationMs, deleted: raw.deleted === true };
+    const da = Number(raw.deletedAt);
+    if (Number.isFinite(da) && da > 0) track.deletedAt = Math.round(da);
+    if (typeof raw.deletedBy === 'string' && raw.deletedBy) track.deletedBy = raw.deletedBy.slice(0, 64);
+    return track;
+  };
+
+  /* RTDB tracks(배열 또는 숫자 키 객체) → 정렬된 배열 */
+  HC.readPlaylistTracks = function (raw) {
+    const out = [];
+    if (Array.isArray(raw)) {
+      raw.forEach(function (t) { const n = HC.normalizePlaylistTrack(t); if (n) out.push(n); });
+      return out;
+    }
+    if (raw && typeof raw === 'object') {
+      Object.keys(raw)
+        .sort(function (a, b) {
+          const na = Number(a), nb = Number(b);
+          if (Number.isFinite(na) && Number.isFinite(nb) && na !== nb) return na - nb;
+          return a < b ? -1 : a > b ? 1 : 0;
+        })
+        .forEach(function (k) { const n = HC.normalizePlaylistTrack(raw[k]); if (n) out.push(n); });
+    }
+    return out;
+  };
+
+  /* 활성(soft-delete 되지 않은) 곡만 — 재생 큐 · 곡 수 · 드롭다운은 항상 이 목록을 쓴다 */
+  HC.playlistActiveTracks = function (pl) {
+    return HC.readPlaylistTracks(pl && pl.tracks).filter(function (t) { return t.deleted !== true; });
+  };
+
+  HC.normalizePlaylist = function (raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const name = typeof raw.name === 'string' && raw.name.trim()
+      ? raw.name.trim().slice(0, HC.MAX_PLAYLIST_NAME_LEN)
+      : '이름 없는 플리';
+    const createdAt = Number(raw.createdAt);
+    const updatedAt = Number(raw.updatedAt);
+    const deletedAt = Number(raw.deletedAt);
+    return {
+      name: name,
+      tracks: HC.readPlaylistTracks(raw.tracks),
+      deleted: raw.deleted === true,
+      createdAt: Number.isFinite(createdAt) ? createdAt : 0,
+      updatedAt: Number.isFinite(updatedAt) ? updatedAt : 0,
+      deletedAt: Number.isFinite(deletedAt) && deletedAt > 0 ? deletedAt : 0,
+      deletedBy: typeof raw.deletedBy === 'string' ? raw.deletedBy : '',
+    };
+  };
+
+  HC.playlistTotalDurationMs = function (pl) {
+    return HC.playlistActiveTracks(pl).reduce(function (s, t) { return s + (Number(t.durationMs) || 0); }, 0);
   };
 
   /* 임베드 표시 제목: embedTitle → 'YouTube Embed (<id>)' */

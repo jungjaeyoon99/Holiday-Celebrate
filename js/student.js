@@ -45,6 +45,14 @@
     ipCountDetach: null,
     ipCountSeason: null,
     tracks: [],
+    /* 커스텀 플리 (settings/player.mode === 'mylist' → list/{playlistId}) */
+    playlistId: '',
+    playlistListener: null,
+    playlistLoaded: false,
+    playlistMissing: false,
+    playlistDeleted: false,
+    playlistName: '',
+    playlistTracks: [],
     recent: [],
     ip: null,
     ipKey: null,
@@ -204,6 +212,53 @@
     els.limitHint.textContent = parts.join(' · ');
   }
 
+  /* ── 커스텀 플리(My List) 구독 — 활성(soft-delete 되지 않은) 곡만 센다 ── */
+  function detachPlaylist() {
+    if (state.playlistListener) {
+      try { state.playlistListener.ref.off('value', state.playlistListener.cb); } catch (_) {}
+      state.playlistListener = null;
+    }
+    state.playlistId = '';
+    state.playlistLoaded = false;
+    state.playlistMissing = false;
+    state.playlistDeleted = false;
+    state.playlistName = '';
+    state.playlistTracks = [];
+  }
+  function ensurePlaylist(playlistId) {
+    const id = playlistId || '';
+    if (state.playlistId === id) return;
+    detachPlaylist();
+    state.playlistId = id;
+    if (!id) return;
+    const ref = state.db.ref('list/' + id);
+    const cb = function (snap) {
+      if (state.playlistId !== id) return;
+      const pl = HC.normalizePlaylist(snap.val());
+      if (!pl) {
+        state.playlistMissing = true;
+        state.playlistDeleted = false;
+        state.playlistName = '';
+        state.playlistTracks = [];
+      } else {
+        state.playlistMissing = false;
+        state.playlistDeleted = pl.deleted === true;
+        state.playlistName = pl.name;
+        state.playlistTracks = pl.deleted === true ? [] : HC.playlistActiveTracks(pl).map(function (t) {
+          return {
+            title: t.title,
+            duration: t.durationMs > 0 ? HC.fmtDurationMs(t.durationMs) : '',
+            youtubeId: t.videoId,
+          };
+        });
+      }
+      state.playlistLoaded = true;
+      updatePlayerCard();
+    };
+    ref.on('value', cb);
+    state.playlistListener = { ref: ref, cb: cb };
+  }
+
   function updatePlayerCard() {
     const p = state.settings.player;
     const n = state.tracks.length;
@@ -211,6 +266,30 @@
       /* 단일 YouTube 임베드 모드 */
       els.nowTitle.textContent = HC.embedDisplayTitle(p);
       els.nowArtist.textContent = 'YouTube 임베드 · ' + p.embedVideoId;
+    } else if (p.mode === 'mylist') {
+      const pn = state.playlistTracks.length;
+      if (!state.playlistId) {
+        els.nowTitle.textContent = '선택한 플리가 없어요';
+        els.nowArtist.textContent = '관리자가 📂 My List 플리를 고르면 여기에 표시돼요';
+      } else if (!state.playlistLoaded) {
+        els.nowTitle.textContent = '플레이리스트 불러오는 중…';
+        els.nowArtist.textContent = '';
+      } else if (state.playlistDeleted) {
+        els.nowTitle.textContent = '삭제된 플레이리스트예요';
+        els.nowArtist.textContent = '관리자가 다른 플리를 선택하면 바뀌어요';
+      } else if (state.playlistMissing) {
+        els.nowTitle.textContent = '플레이리스트를 찾을 수 없어요';
+        els.nowArtist.textContent = '관리자가 다른 플리를 선택하면 바뀌어요';
+      } else if (!pn) {
+        els.nowTitle.textContent = '플레이리스트에 곡이 없어요';
+        els.nowArtist.textContent = state.playlistName || '';
+      } else {
+        const idx = HC.mod(Number(p.trackIndex) || 0, pn);
+        const track = state.playlistTracks[idx];
+        const sp = HC.splitTrackTitle(track.title);
+        els.nowTitle.textContent = sp.song || track.title;
+        els.nowArtist.textContent = (state.playlistName ? state.playlistName + ' · ' : '') + (sp.artist ? sp.artist + ' · ' : '') + (track.duration ? track.duration + ' · ' : '') + (idx + 1) + ' / ' + pn;
+      }
     } else {
       const track = n > 0 ? state.tracks[HC.mod(p.trackIndex, n)] : null;
       if (track) {
@@ -510,6 +589,7 @@
       const next = HC.normalizeSettings(snap.val());
       const prevSeason = state.season;
       state.settings = next;
+      ensurePlaylist(next.player.mode === 'mylist' ? next.player.playlistId : '');
       renderDock();
       updatePlayerCard();
       updateLimitHint();

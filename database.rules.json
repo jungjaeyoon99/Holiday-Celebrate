@@ -31,7 +31,8 @@
         }
       },
       "player": {
-        ".write": "(data.exists() && newData.exists() && data.child('mode').val() === 'list' && newData.child('mode').val() === 'list' && data.child('isPlaying').val() === true && newData.child('isPlaying').val() === true && data.child('startedAt').isNumber() && data.child('startedAt').val() > 0 && data.child('trackDurationMs').isNumber() && data.child('trackDurationMs').val() >= 30000 && data.child('trackDurationMs').val() <= 900000 && data.child('trackIndex').isNumber() && data.child('trackIndex').val() >= 0 && data.child('trackIndex').val() <= 1000 && data.child('trackIndex').val() % 1 === 0 && now >= data.child('startedAt').val() + data.child('trackDurationMs').val() - 8000 && newData.child('trackIndex').isNumber() && newData.child('trackIndex').val() % 1 === 0 && ((data.child('trackIndex').val() < 50 && newData.child('trackIndex').val() === data.child('trackIndex').val() + 1) || (data.child('trackIndex').val() >= 50 && newData.child('trackIndex').val() === 0)) && newData.child('startedAt').val() === now && newData.child('updatedAt').val() === now && newData.child('trackDurationMs').isNumber() && newData.child('trackDurationMs').val() >= 30000 && newData.child('trackDurationMs').val() <= 900000 && newData.child('lastAdvanceBy').val() === 'auto' && newData.child('volume').val() === data.child('volume').val() && newData.child('command').val() === data.child('command').val() && newData.child('commandSeq').val() === data.child('commandSeq').val() && newData.child('embedVideoId').val() === data.child('embedVideoId').val() && newData.child('embedTitle').val() === data.child('embedTitle').val() && newData.child('embedLoop').val() === data.child('embedLoop').val()) || (auth != null && newData.exists() && data.exists() && newData.hasChildren(['trackIndex','isPlaying','volume','command','commandSeq','updatedAt','mode','embedVideoId','embedTitle','embedLoop','startedAt','trackDurationMs','lastAdvanceBy']) && newData.child('updatedAt').val() === now && newData.child('startedAt').val() > 0 && newData.child('startedAt').val() <= now && newData.child('commandSeq').val() >= data.child('commandSeq').val() && ((root.child('roles').child(auth.uid).val() === 'subadmin' && newData.child('lastAdvanceBy').val() === 'subadmin') || (root.child('roles').child(auth.uid).val() === 'tv' && root.child('settings').child('frontControls').child('tvLiveSync').val() === true && newData.child('lastAdvanceBy').val() === 'tv' && newData.child('mode').val() === data.child('mode').val() && newData.child('embedVideoId').val() === data.child('embedVideoId').val() && newData.child('embedTitle').val() === data.child('embedTitle').val() && newData.child('embedLoop').val() === data.child('embedLoop').val() && (newData.child('trackIndex').val() >= 0 && newData.child('trackIndex').val() <= 50 && (newData.child('trackIndex').val() === data.child('trackIndex').val() || newData.child('trackIndex').val() === data.child('trackIndex').val() + 1 || newData.child('trackIndex').val() === data.child('trackIndex').val() - 1 || (data.child('trackIndex').val() <= 0 && newData.child('trackIndex').val() === 50) || (data.child('trackIndex').val() >= 50 && newData.child('trackIndex').val() === 0))))))",
+        ".write": "(data.exists() && newData.exists() && data.child('mode').val() === 'list' && newData.child('mode').val() === 'list' && data.child('isPlaying').val() === true && newData.child('isPlaying').val() === true && data.child('startedAt').isNumber() && data.child('startedAt').val() > 0 && data.child('trackDurationMs').isNumber() && data.child('trackDurationMs').val() >= 30000 && data.child('trackDurationMs').val() <= 900000 && data.child('trackIndex').isNumber() && data.child('trackIndex').val() >= 0 && data.child('trackIndex').val() <= 1000 && data.child('trackIndex').val() % 1 === 0 && now >= data.child('startedAt').val() + data.child('trackDurationMs').val() - 8000 && newData.child('trackIndex').isNumber() && newData.child('trackIndex').val() % 1 === 0 && ((data.child('trackIndex').val() < 50 && newData.child('trackIndex').val() === data.child('trackIndex').val() + 1) || (data.child('trackIndex').val() >= 50 && newData.child('trackIndex').val() === 0)) && newData.child('startedAt').val() === now && newData.child('updatedAt').val() === now && newData.child('trackDurationMs').isNumber() && newData.child('trackDurationMs').val() >= 30000 && newData.child('trackDurationMs').val() <= 900000 && newData.child('lastAdvanceBy').val() === 'auto' && newData.child('volume').val() === data.child('volume').val() && newData.child('command').val() === data.child('command').val() && newData.child('commandSeq').val() === data.child('commandSeq').val() && newData.child('embedVideoId').val() === data.child('embedVideoId').val() && newData.child('embedTitle').val() === data.child('embedTitle').val() && newData.child('embedLoop').val() === data.child('embedLoop').val()) || (auth != null && newData.exists() && data.exists() && newData.hasChildren(['trackIndex','isPlaying','volume','command','commandSeq','updatedAt','mode','embedVideoId','embedTitle','embedLoop','startedAt','trackDurationMs','lastAdvanceBy','playlistId']) && newData.child('updatedAt').val() === now && newData.child('startedAt').val() > 0 && newData.child('startedAt').val() <= now && newData.child('commandSeq').val() >= data.child('commandSeq').val() && ((root.child('roles').child(auth.uid).val() === 'subadmin' && newData.child('lastAdvanceBy').val() === 'subadmin' && newData.child('embedVideoId').val() === data.child('embedVideoId').val() && newData.child('embedTitle').val() === data.child('embedTitle').val() && newData.child('embedLoop').val() === data.child('embedLoop').val() && ((newData.child('mode').val() === 'mylist' && newData.child('playlistId').isString() && newData.child('playlistId').val().matches(/^[A-Za-z0-9_-]{1,64}$/)) || (newData.child('mode').val() !== 'mylist' && newData.child('playlistId').val() === ''))) || (root.child('roles').child(auth.uid).val() === 'tv' && root.child('settings').child('frontControls').child('tvLiveSync').val() === true && newData.child('lastAdvanceBy').val() === 'tv' && newData.child('mode').val() === data.child('mode').val() && (newData.child('playlistId').val() === data.child('playlistId').val() || (!data.child('playlistId').exists() && newData.child('playlistId').val() === '')) && newData.child('embedVideoId').val() === data.child('embedVideoId').val() && newData.child('embedTitle').val() === data.child('embedTitle').val() && newData.child('embedLoop').val() === data.child('embedLoop').val() && newData.child('trackIndex').val() >= 0 && ((newData.child('mode').val() === 'mylist' && newData.child('trackIndex').val() <= 999 && (newData.child('trackIndex').val() === data.child('trackIndex').val() || newData.child('trackIndex').val() === data.child('trackIndex').val() + 1 || newData.child('trackIndex').val() === data.child('trackIndex').val() - 1 || newData.child('trackIndex').val() === 0 || data.child('trackIndex').val() === 0)) || (newData.child('mode').val() !== 'mylist' && newData.child('trackIndex').val() <= 50 && (newData.child('trackIndex').val() === data.child('trackIndex').val() || newData.child('trackIndex').val() === data.child('trackIndex').val() + 1 || newData.child('trackIndex').val() === data.child('trackIndex').val() - 1 || (data.child('trackIndex').val() <= 0 && newData.child('trackIndex').val() === 50) || (data.child('trackIndex').val() >= 50 && newData.child('trackIndex').val() === 0)))))))",
+        ".validate": "(!newData.child('playlistId').exists() || newData.child('playlistId').isString()) && (newData.child('mode').val() !== 'mylist' || (newData.child('playlistId').isString() && newData.child('playlistId').val().matches(/^[A-Za-z0-9_-]{1,64}$/))) && (newData.child('mode').val() === 'mylist' || !newData.child('playlistId').exists() || newData.child('playlistId').val() === '')",
         "trackIndex": {
           ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000 && newData.val() % 1 === 0"
         },
@@ -51,7 +52,10 @@
           ".validate": "newData.isNumber() && newData.val() > 0"
         },
         "mode": {
-          ".validate": "newData.isString() && (newData.val() === 'list' || newData.val() === 'embed')"
+          ".validate": "newData.isString() && (newData.val() === 'list' || newData.val() === 'embed' || newData.val() === 'mylist')"
+        },
+        "playlistId": {
+          ".validate": "newData.isString() && (newData.val() === '' || (newData.val().length <= 64 && newData.val().matches(/^[A-Za-z0-9_-]{1,64}$/)))"
         },
         "embedVideoId": {
           ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{11}$/)"
@@ -320,6 +324,62 @@
           "$other": {
             ".validate": false
           }
+        }
+      }
+    },
+    "list": {
+      ".read": true,
+      ".write": false,
+      "$playlistId": {
+        ".write": "auth != null && root.child('roles').child(auth.uid).val() === 'admin' && newData.exists()",
+        ".validate": "$playlistId.matches(/^[A-Za-z0-9_-]{1,64}$/) && newData.hasChildren(['name','tracks','deleted','createdAt','updatedAt']) && newData.child('name').isString() && newData.child('name').val().length >= 1 && newData.child('name').val().length <= 80 && newData.child('name').val().matches(/\\S/) && newData.child('deleted').isBoolean() && newData.child('createdAt').isNumber() && newData.child('createdAt').val() > 0 && newData.child('updatedAt').isNumber() && newData.child('updatedAt').val() === now && newData.child('tracks').numChildren() >= 1 && (data.exists() || (newData.child('deleted').val() === false && newData.child('createdAt').val() === now && !newData.child('deletedAt').exists() && !newData.child('deletedBy').exists())) && (!data.exists() || (newData.child('createdAt').val() === data.child('createdAt').val() && newData.child('tracks').numChildren() >= data.child('tracks').numChildren())) && (!newData.child('deleted').val() || (newData.child('deletedAt').isNumber() && newData.child('deletedAt').val() === now && newData.child('deletedBy').isString() && newData.child('deletedBy').val() === auth.uid))",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80 && newData.val().matches(/\\S/)"
+        },
+        "deleted": {
+          ".validate": "newData.isBoolean() && (data.exists() || newData.val() === false)"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() > 0 && ((!data.exists() && newData.val() === now) || (data.exists() && newData.val() === data.val()))"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber() && newData.val() === now"
+        },
+        "deletedAt": {
+          ".validate": "auth != null && root.child('roles').child(auth.uid).val() === 'admin' && newData.isNumber() && newData.val() > 0"
+        },
+        "deletedBy": {
+          ".validate": "auth != null && root.child('roles').child(auth.uid).val() === 'admin' && newData.isString() && newData.val() === auth.uid && newData.val().length <= 64"
+        },
+        "tracks": {
+          ".validate": "newData.numChildren() >= 1 && newData.numChildren() <= 100",
+          "$trackId": {
+            ".validate": "$trackId.matches(/^(0|[1-9][0-9]{0,2})$/) && newData.hasChildren(['videoId','title']) && newData.child('videoId').isString() && newData.child('videoId').val().matches(/^[A-Za-z0-9_-]{11}$/) && newData.child('title').isString() && newData.child('title').val().length >= 1 && newData.child('title').val().length <= 120 && (!newData.child('durationMs').exists() || (newData.child('durationMs').isNumber() && newData.child('durationMs').val() >= 0 && newData.child('durationMs').val() <= 3600000 && newData.child('durationMs').val() % 1 === 0)) && (!newData.child('deleted').exists() || newData.child('deleted').isBoolean()) && (!newData.child('deletedAt').exists() || (newData.child('deletedAt').isNumber() && newData.child('deletedAt').val() > 0)) && (!newData.child('deletedBy').exists() || (newData.child('deletedBy').isString() && newData.child('deletedBy').val() === auth.uid && newData.child('deletedBy').val().length <= 64)) && (newData.child('deleted').val() !== true || (data.exists() && data.child('deleted').val() === true) || (newData.child('deletedAt').isNumber() && newData.child('deletedAt').val() === now && newData.child('deletedBy').isString() && newData.child('deletedBy').val() === auth.uid))",
+            "videoId": {
+              ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{11}$/)"
+            },
+            "title": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 120"
+            },
+            "durationMs": {
+              ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 3600000 && newData.val() % 1 === 0"
+            },
+            "deleted": {
+              ".validate": "newData.isBoolean()"
+            },
+            "deletedAt": {
+              ".validate": "auth != null && root.child('roles').child(auth.uid).val() === 'admin' && newData.isNumber() && newData.val() > 0"
+            },
+            "deletedBy": {
+              ".validate": "auth != null && root.child('roles').child(auth.uid).val() === 'admin' && newData.isString() && newData.val() === auth.uid && newData.val().length <= 64"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
         }
       }
     }
