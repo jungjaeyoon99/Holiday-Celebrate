@@ -4,6 +4,7 @@
    ========================================================================== */
 body.student-page {
   min-height: 100vh;
+  display: flex; flex-direction: column;
   background:
     radial-gradient(1100px 520px at 88% -8%, rgba(226, 74, 56, 0.16), transparent 62%),
     radial-gradient(900px 520px at -10% 18%, rgba(31, 122, 77, 0.14), transparent 60%),
@@ -16,7 +17,7 @@ body.student-page {
 
 /* ── Header ──────────────────────────────────────────────────────────────── */
 .site-head {
-  max-width: 680px; margin: 0 auto; padding: 16px 18px 6px;
+  width: 100%; max-width: 680px; margin: 0 auto; padding: 16px 18px 6px;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
 .brand {
@@ -27,7 +28,7 @@ body.student-page {
 
 /* ── Main column ─────────────────────────────────────────────────────────── */
 .student-main {
-  max-width: 680px; margin: 0 auto; padding: 10px 16px 0;
+  width: 100%; max-width: 680px; margin: 0 auto; padding: 10px 16px 0;
   display: flex; flex-direction: column; gap: 16px;
 }
 
@@ -160,7 +161,24 @@ body.student-page {
 .emoji-btn:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
 .emoji-dock.disabled .dock-title { color: var(--err); }
 
+/* ── 저작권 푸터 (본문 흐름 맨 아래 · 고정 이모지 독 위) ─────────────────── */
+.site-copyright {
+  width: 100%;
+  max-width: 760px;
+  margin: auto auto 0;
+  padding: 4px 16px 0;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--muted);
+  opacity: 0.5;
+}
+
 @media (min-width: 900px) {
   .student-main { max-width: 760px; }
   .site-head { max-width: 760px; }
+  .site-copyright { max-width: 760px; }
 }

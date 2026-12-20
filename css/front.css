@@ -351,6 +351,17 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 .bg-next-btn:active { transform: scale(0.95); }
 .bg-next-btn.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(6px) scale(0.96); }
 
+/* ── 저작권 푸터 (하단 중앙 · 플레이어 독 바로 아래) ─────────────────────── */
+.site-copyright {
+  position: fixed; left: 50%; bottom: 2px; transform: translateX(-50%);
+  z-index: 5; pointer-events: none;
+  max-width: calc(100vw - 24px); padding: 0 12px;
+  text-align: center; white-space: nowrap;
+  font-size: 9.5px; font-weight: 500; line-height: 1.25; letter-spacing: 0.02em;
+  color: #fff; opacity: 0.5;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
 /* ── YouTube IFrame 호스트 (화면 밖처럼 보이게 — 소리만) ─────────────────── */
 /* YouTube IFrame Player 호스트 — 화면에는 보이지 않지만(opacity 0.001, pointer-events:none)
    YouTube IFrame API 가 요구하는 최소 안전 크기 200×200 을 유지해 재생·스로틀링 문제를 막는다.
@@ -364,12 +375,12 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
 /* ── 반응형 (작은 화면) ──────────────────────────────────────────────────── */
 @media (max-width: 1100px) {
   /* 하단 플레이어 독이 넓어지는 구간에서는 독과 겹치지 않게 왼쪽 위로 올린다 */
-  .bg-next-btn { left: 12px; bottom: 88px; padding: 4px 9px; font-size: 11px; }
+  .bg-next-btn { left: 12px; bottom: 92px; padding: 4px 9px; font-size: 11px; }
 }
 @media (max-width: 960px) {
   .notes-field { padding: 70px 12px 190px; }
   .notes-col { width: 42vw; gap: 8px; }
-  .qr-card { width: 104px; padding: 7px 7px 7px; border-radius: 16px; gap: 3px; right: 10px; bottom: 88px; }
+  .qr-card { width: 104px; padding: 7px 7px 7px; border-radius: 16px; gap: 3px; right: 10px; bottom: 92px; }
   .qr-box { width: 62px; height: 62px; border-radius: 8px; }
   .qr-caption { font-size: 10px; }
   .qr-url { display: none; }
@@ -382,7 +393,7 @@ body.is-paused .np-eq span { animation-play-state: paused; opacity: 0.3; }
   /* 모바일에서 실시간 연동 버튼이 보일 때는 독이 넘치지 않게 곡 정보를 숨기고 슬라이더를 줄인다 */
   .player-dock:has(.sync-btn:not([hidden])) .pd-info { display: none; }
   .player-dock:has(.sync-btn:not([hidden])) .liquid-slider { width: 70px; }
-  .player-dock { gap: 10px; padding: 8px 12px; bottom: 12px; }
+  .player-dock { gap: 10px; padding: 8px 12px; bottom: 18px; }
   .vol-val { display: none; }
   .nb-text { font-size: 14px; }
 }
@@ -509,7 +520,8 @@ body.lp-no-shadow .bg-next-btn,
 body.lp-no-shadow .tv-live-badge,
 body.lp-no-shadow .np-title,
 body.lp-no-shadow .np-kicker,
-body.lp-no-shadow .np-artist {
+body.lp-no-shadow .np-artist,
+body.lp-no-shadow .site-copyright {
   text-shadow: none !important;
 }
 body.lp-no-shadow .np-eq span { box-shadow: none; }

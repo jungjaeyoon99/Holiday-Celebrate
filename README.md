@@ -199,7 +199,7 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220g` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220h` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
 - **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
 
 | 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
@@ -405,6 +405,10 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
   - `js/common.js`: `HC.LOW_POWER_UNLIMITED = -1` · `HC.normalizeLowPowerOptions()` 가 `-1` 을 최소값으로 clamp 하지 않고 보존 · `/front`: `maxNotes -1` = 저사양·기본 60 상한 모두 넘겨 활성 쪽지 전부 표시 · `maxEmojis -1` = 저사양 상한 없이 기본 48 상한(숨김 안 함, `0` 은 숨김 유지) · `scrollFps -1` = 프레임 스로틀 없음(매 `requestAnimationFrame`, 기본과 동일) · `lowPowerMode false` 는 기존과 100% 동일
   - **검증**: `scratch/hc-test/check_rules.js` **2099개 통과** (신규 47개: admin `-1` 허용 3필드 · `-2`/`1`/`2`/`3`/`61`/`49`/float 거부 · subadmin/tv/user/guest 거부 · static AST 오류 0 · escalation 0) · `scratch/hc-test/run_ui_tests.py` **1013개 통과** (신규 39개: 제한 토글 ON/OFF 저장·복원·요약·프리셋·롤백/모바일 · `/front` `-1` 동작 3종 · `maxEmojis 0` 숨김 유지 · `lowPowerMode false` 기본 회귀 0 · 콘솔 오류 0) · 리뷰 스크린샷 `downloads/hc-preview-admin-lowpower-unlimited.png` · `node --check` 전체 JS · JSON 검증 통과
   - **⚠️ Firebase Console 에 `database.rules.json` 을 다시 붙여넣고 게시**해야 `-1` 제한 없음 저장이 허용됩니다(게시 전에는 `제한 없음` 토글이 규칙에서 거절되며 UI 는 rollback).
+- 2026-12-20 라운드 10 (`backup-before-copyright-20261220` = `4abbba0` 이후 · `?v=20261220h`):
+  - **전체 페이지 저작권 푸터 추가**: `/` · `/front/` · `/admin/` 하단에 초소형·저채도 한 줄 `© 2026 Jeong Jae Yun. All rights reserved.` (`footer.site-copyright` · 9.5–10.5px · opacity 0.5 · `white-space: nowrap`)
+  - `/`: 본문 흐름 맨 아래(body flex column + `margin-top:auto`)에 두고 기존 `padding-bottom:134px` 로 고정 이모지 독 위에 안착(스크롤 끝 기준 독과 여유 14.6–26.8px) · `/front/`: 하단 중앙 `position:fixed; bottom:2px` · `pointer-events:none` · z-index 5, `lp-no-shadow` 활성 시 `text-shadow:none`, 모바일(≤960px) 독 `bottom:12→18px` · QR 카드·`다음 배경 ›` `bottom:88→92px` 로 겹침 0 유지 · `/admin/`: 로그인 화면 링크 아래 + 콘솔 `.admin-shell` 맨 아래(`margin:28px auto 18px`)
+  - **검증**: `scratch/hc-test/run_ui_tests.py` **1103개 통과** (신규 `test_copyright_footer` 90개: 3페이지 정확 문구·초소형 스타일 · `/` 이모지 3/10개 × 4뷰포트 독 겹침 0 · `/front/` 1440×900·1280×720·1920×1080·390×844 에서 플레이어 독·`다음 배경 ›`·QR 카드 bounding-box 겹침 0 · `lp-no-shadow` · `/admin/` 로그인·콘솔 · 콘솔 오류 0) · 전체 회귀 1013개 유지 · `database.rules.json` 변경 없음
 
 ---
 

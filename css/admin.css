@@ -119,6 +119,22 @@ body.admin-page {
 .pe-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
 .admin-main { max-width: 1240px; margin: 0 auto; }
+
+/* ── 저작권 푸터 ─────────────────────────────────────────────────────────── */
+.site-copyright {
+  margin: 28px auto 18px;
+  padding: 0 16px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: var(--muted);
+  opacity: 0.5;
+}
+/* 로그인 화면에서는 로그인 링크 바로 아래에 붙인다 */
+.login-wrap .site-copyright { margin: 0; }
 .admin-grid {
   padding: 22px 18px 60px;
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
