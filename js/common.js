@@ -19,7 +19,7 @@
   HC.DEFAULT_EMBED_VIDEO_ID = 'q-ZFpbrokMg';
   HC.MAX_EMBED_TITLE_LEN = 120;
   /* 곡 길이(ms) 검증 범위 — database.rules.json 의 settings/player.trackDurationMs 와 동일해야 합니다.
-     christmas/song/list.txt 52곡 실제 길이: 최소 2:11(131000ms) ~ 최대 4:33(273000ms) */
+     christmas/song/list.txt 51곡 실제 길이: 최소 2:11(131000ms) ~ 최대 4:33(273000ms) */
   HC.TRACK_DURATION_MIN_MS = 30000;
   HC.TRACK_DURATION_MAX_MS = 900000;
   HC.TRACK_DURATION_FALLBACK_MS = 180000;
