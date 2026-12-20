@@ -39,6 +39,7 @@
     qrCard: $('#qrCard'),
     qrCodeBox: $('#qrCodeBox'),
     qrUrl: $('#qrUrl'),
+    tvLiveBadge: $('#tvLiveBadge'),
   };
 
   /* 타이밍 상수 (테스트에서 window.HC_FRONT_TIMINGS 로 줄여서 검증) */
@@ -121,6 +122,12 @@
     /* 기타 */
     isAdmin: false,
     uid: null,
+    /* 역할: roles/{uid} === 'admin' | 'subadmin' | 'tv' | null */
+    role: null,
+    /* TV 계정 실시간 연동: settings/frontControls/tvLiveSync (tv 계정만 구독) */
+    tvLiveSync: false,
+    tvRef: null,
+    tvCb: null,
     unlockTimer: null,
     localHintShown: false,
     frontControlsLocked: false,
@@ -131,6 +138,93 @@
     lastSeenForceSyncSeq: 0,
     sound: HC.createSoundKit(),
   };
+
+  /* ── TV 계정 실시간 연동 (roles/{uid} === 'tv') ────────────────────────────
+     Admin 이 settings/frontControls/tvLiveSync 를 켜면(=== true) TV 계정 /front 가
+     재생·음량·다음 배경 조작을 Firebase(settings/player · settings/background)에 직접 써서
+     모든 전자칠판·학생 화면이 그 TV 를 실시간으로 따라가게 한다. 끄면 일반 로컬 전용 /front 처럼
+     아무 설정에도 쓰지 않는다 (규칙도 tv 는 tvLiveSync === true 일 때만 허용). */
+  function isTvRole() { return state.role === 'tv'; }
+  function isTvActive() { return state.role === 'tv' && state.tvLiveSync === true; }
+  function isTvLocalOnly() { return state.role === 'tv' && state.tvLiveSync !== true; }
+
+  function applyTvUi() {
+    const on = isTvActive();
+    document.body.classList.toggle('tv-live-active', on);
+    if (els.tvLiveBadge) {
+      els.tvLiveBadge.hidden = !on;
+      els.tvLiveBadge.setAttribute('aria-hidden', String(!on));
+    }
+    /* TV 실시간 연동 중에는 잠금/허용 여부와 무관하게 플레이어 독·다음 배경 버튼이 보이고 동작한다 */
+    document.body.classList.toggle('force-sync-locked', state.forceLocked && !on);
+    applyFrontControlsLock(state.settings.frontControls && state.settings.frontControls.locked === true);
+    applyBackgroundNextButton();
+    updateSyncButton();
+  }
+
+  function writeTvVolumeDebounced(v) {
+    if (!isTvActive()) return;
+    const p = state.dbPlayer || {};
+    const patch = { volume: Math.round(v), updatedAt: HC.serverTimestamp(), lastAdvanceBy: 'tv' };
+    if (!(Number(p.startedAt) > 0)) patch.startedAt = HC.serverTimestamp();
+    try {
+      const req = state.db.ref('settings/player').update(patch);
+      if (req && typeof req.catch === 'function') req.catch(function () {});
+    } catch (_) {}
+  }
+  const writeTvVolume = HC.debounce(writeTvVolumeDebounced, 180);
+
+  /* TV 계정의 settings/player 쓰기 — admin writePlayer 와 같은 완전한 13필드 모양을 쓴다.
+     lastAdvanceBy 는 규칙이 tv 역할에 요구하는 'tv'. 실패(규칙 거절 포함)는 콘솔 오류 없이 조용히 돌려준다. */
+  function writePlayerAsTv(patch) {
+    if (!isTvActive()) return Promise.resolve(false);
+    const p = state.dbPlayer || {};
+    const n = state.tracks.length;
+    const isEmbedMode = p.mode === 'embed';
+    const rawIdx = Number(p.trackIndex) || 0;
+    const baseIdx = isEmbedMode ? rawIdx : (n > 0 ? HC.mod(rawIdx, n) : rawIdx);
+    const next = {
+      trackIndex: baseIdx,
+      isPlaying: p.isPlaying === true,
+      volume: Number.isFinite(Number(p.volume)) ? Math.round(Number(p.volume)) : state.volume,
+      command: p.command || '',
+      commandSeq: (Number(p.commandSeq) || 0) + 1,
+      updatedAt: HC.serverTimestamp(),
+      mode: isEmbedMode ? 'embed' : 'list',
+      embedVideoId: HC.parseYouTubeVideoId(p.embedVideoId) || HC.DEFAULT_EMBED_VIDEO_ID,
+      embedTitle: typeof p.embedTitle === 'string' ? p.embedTitle.slice(0, HC.MAX_EMBED_TITLE_LEN) : '',
+      embedLoop: p.embedLoop !== false,
+      startedAt: Number(p.startedAt) > 0 ? Math.round(Number(p.startedAt)) : HC.serverTimestamp(),
+      trackDurationMs: Number(p.trackDurationMs) > 0
+        ? HC.clampTrackDurationMs(p.trackDurationMs)
+        : HC.trackDurationMs(n > 0 ? state.tracks[baseIdx] : null),
+      lastAdvanceBy: 'tv',
+    };
+    Object.assign(next, patch);
+    const nextIdx = isEmbedMode || !(n > 0) ? next.trackIndex : HC.mod(next.trackIndex, n);
+    next.trackIndex = nextIdx;
+    const clockReset = patch.startedAt !== undefined
+      || nextIdx !== baseIdx
+      || patch.command === 'restart'
+      || patch.command === 'select'
+      || (next.isPlaying === true && p.isPlaying !== true);
+    if (clockReset) next.startedAt = HC.serverTimestamp();
+    if (clockReset || !(Number(next.trackDurationMs) > 0)) {
+      next.trackDurationMs = HC.trackDurationMs(n > 0 ? state.tracks[nextIdx] : null);
+    } else {
+      next.trackDurationMs = HC.clampTrackDurationMs(next.trackDurationMs);
+    }
+    next.lastAdvanceBy = 'tv';
+    next.updatedAt = HC.serverTimestamp();
+    let req;
+    try {
+      req = state.db.ref('settings/player').update(next);
+    } catch (_) {
+      return Promise.resolve(false);
+    }
+    if (!req || typeof req.then !== 'function') return Promise.resolve(false);
+    return req.then(function () { return true; }).catch(function () { return false; });
+  }
 
   /* ── 설정 반영 ────────────────────────────────────────────────────────── */
   function handleSettings(raw) {
@@ -524,6 +618,7 @@
      일시정지) 조용히 무시하고 로컬에서만 다음 곡으로 넘어간다. */
   function isSyncedForAutoAdvance() {
     const p = state.dbPlayer || {};
+    if (isTvRole()) return false; /* TV 계정은 tvLiveSync === true 일 때만 'tv' 이름으로 직접 쓰고, 끄면 아무것도 쓰지 않는다 */
     if (!state.tracks.length) return false;
     if (state.playerOverride) return false; /* 사용자가 직접 조절한 화면은 서버에 쓰지 않음 */
     if (p.mode === 'embed') return false;
@@ -577,6 +672,19 @@
 
   function handleTrackEnded() {
     if (state.isEmbed) return;
+    if (isTvActive()) {
+      /* TV 실시간 연동: 곡이 끝나면 다음 곡을 서버에 쓴다 — 모든 화면이 따라온다. 실패하면 조용히 로컬로만 넘긴다 */
+      const p = state.dbPlayer || {};
+      const n = state.tracks.length;
+      if (!n) return;
+      const cur = HC.mod(Number(p.trackIndex) || 0, n);
+      const nextIdx = (cur + 1) % n;
+      writePlayerAsTv({ trackIndex: nextIdx, isPlaying: true, command: 'next' }).then(function (ok) {
+        if (!ok) advanceTrack('ended');
+      });
+      return;
+    }
+    if (isTvLocalOnly()) { advanceTrack('ended'); return; } /* tvLiveSync 꺼짐: 일반 로컬 전용 — 서버에 쓰지 않음 */
     if (tryServerAutoAdvance()) return; /* 성공 시 서버 스냅샷이 다음 곡을 재생한다 */
     advanceTrack('ended'); /* 로컬만 조절 중이거나 서버가 목록 모드가 아니면 기존처럼 로컬 전환 */
   }
@@ -927,8 +1035,8 @@
   function updateSyncButton() {
     if (!els.syncBtn) return;
     const diverged = !isFrontSyncedToServer();
-    /* 강제 실시간 연동 고정 중에는 항상 숨김 (이미 서버 상태로 강제 동기화됨) */
-    const hide = state.forceLocked || !diverged;
+    /* 강제 실시간 연동 고정 중 · TV 실시간 연동 중에는 항상 숨김 (이미 서버 상태와 연결됨) */
+    const hide = isTvActive() || state.forceLocked || !diverged;
     els.syncBtn.hidden = hide;
     els.syncBtn.disabled = hide || state.frontControlsLocked;
     els.syncBtn.setAttribute('aria-hidden', String(hide));
@@ -978,10 +1086,14 @@
     const on = forceLocked === true;
     const wasOn = state.forceLocked;
     state.forceLocked = on;
-    document.body.classList.toggle('force-sync-locked', on);
-    if (on && (!wasOn || state.playerOverride || state.bgOverride || !isFrontSyncedToServer())) {
+    /* TV 실시간 연동 중인 TV 계정은 잠금 UI를 적용하지 않는다 (TV 조작은 서버에 쓰여 모든 화면에 반영) */
+    const lockUi = on && !isTvActive();
+    document.body.classList.toggle('force-sync-locked', lockUi);
+    if (lockUi && (!wasOn || state.playerOverride || state.bgOverride || !isFrontSyncedToServer())) {
       syncLocalToServer(null, true); /* 조용히 강제 동기화 — 토스트는 필요 시 seq 신호가 담당 */
     }
+    applyFrontControlsLock(state.settings.frontControls && state.settings.frontControls.locked === true);
+    applyBackgroundNextButton();
   }
 
   /* ── 관리자 ‘모든 화면 실시간 강제 연동’ 신호 (settings/sync.seq) ─────────
@@ -1018,8 +1130,26 @@
   }
 
   function control(cmd) {
-    if (state.frontControlsLocked || state.forceLocked) return; /* 관리자가 전자칠판 조작을 잠금 */
+    if (!isTvActive() && (state.frontControlsLocked || state.forceLocked)) return; /* 관리자가 전자칠판 조작을 잠금 */
     const n = state.tracks.length;
+    if (isTvActive()) {
+      /* TV 실시간 연동: 서버(settings/player)에 직접 쓴다 — 모든 전자칠판이 따라온다 */
+      if (state.isEmbed) {
+        if (cmd !== 'toggle') return;
+        const nextPlay = !state.shouldPlay;
+        writePlayerAsTv({ isPlaying: nextPlay, command: nextPlay ? 'play' : 'pause' });
+        return;
+      }
+      if (!n) return;
+      const cur = state.playingIndex >= 0 ? state.playingIndex : HC.mod(Number(state.dbPlayer && state.dbPlayer.trackIndex) || 0, n);
+      if (cmd === 'next') writePlayerAsTv({ trackIndex: HC.mod(cur + 1, n), isPlaying: true, command: 'next' });
+      else if (cmd === 'prev') writePlayerAsTv({ trackIndex: HC.mod(cur - 1, n), isPlaying: true, command: 'prev' });
+      else if (cmd === 'toggle') {
+        const nextPlay = !state.shouldPlay;
+        writePlayerAsTv({ isPlaying: nextPlay, command: nextPlay ? 'play' : 'pause' });
+      }
+      return;
+    }
     if (state.isEmbed) {
       /* 임베드 모드: 재생/일시정지 로컬 조절. 이전/다음은 플레이리스트 전용 */
       if (cmd !== 'toggle') return;
@@ -1488,7 +1618,8 @@
   function applyFrontControlsLock(locked) {
     const on = locked === true;
     state.frontControlsLocked = on;
-    const hide = on || state.forceLocked;
+    /* TV 실시간 연동 중에는 잠금/고정과 무관하게 플레이어 독을 보이고 사용할 수 있게 유지 */
+    const hide = !isTvActive() && (on || state.forceLocked);
     document.body.classList.toggle('front-controls-locked', hide);
     if (!els.playerDock) return;
     els.playerDock.classList.toggle('is-hidden', hide);
@@ -1504,6 +1635,7 @@
 
   /* ── 다음 배경 넘기기 버튼 (관리자가 allowBackgroundNext 를 켰을 때만, 로컬 전용) ───── */
   function backgroundNextAllowed() {
+    if (isTvActive()) return true; /* TV 실시간 연동 중에는 다음 배경 버튼이 항상 보이고 서버에 쓴다 */
     if (state.forceLocked) return false; /* 강제 실시간 연동 고정 중에는 배경도 로컬로 못 바꿈 */
     return !!(state.settings.frontControls && state.settings.frontControls.allowBackgroundNext === true);
   }
@@ -1522,6 +1654,14 @@
     if (count <= 0) return;
     const cur = state.bgIndex >= 0 ? state.bgIndex : HC.mod(Number(state.settings.background && state.settings.background.index) || 0, count);
     const next = HC.mod(cur + 1, count);
+    if (isTvActive()) {
+      /* TV 실시간 연동: 서버 settings/background 에 직접 쓴다 — 모든 전자칠판이 따라온다 */
+      try {
+        const req = state.db.ref('settings/background').update({ index: next, updatedAt: HC.serverTimestamp() });
+        if (req && typeof req.catch === 'function') req.catch(function () {});
+      } catch (_) {}
+      return;
+    }
     /* 전자칠판 배경만 로컬로 넘긴다 — Firebase settings/background 에는 절대 쓰지 않음 */
     state.bgOverride = true;
     applyBackground(next, false);
@@ -1658,19 +1798,68 @@
     }
   }
 
-  /* ── /front 에서도 관리자 로그인 상태를 확인 (관리자 오류 스킵용) ─────────
+  /* ── /front 에서도 로그인 계정의 역할을 확인 (admin 오류 스킵 · tv 실시간 연동) ─────
      /admin 에서 로그인해 둔 Firebase Auth 세션이 같은 출처(/front)에서도 유지되므로,
-     로그인된 uid 가 roles/{uid} === 'admin' 인지 한 번 확인해 둔다. */
+     로그인된 uid 의 roles/{uid} 를 확인해 둔다.
+     · admin    : 재생 불가 곡이면 서버 settings/player 즉시 다음 곡 (기존)
+     · tv       : settings/frontControls/tvLiveSync 를 구독해 true 일 때만 실시간 연동
+     · 그 외    : 일반 게스트 /front (로컬 전용) */
+  function detachTvLiveSync() {
+    if (state.tvRef && state.tvCb) {
+      try { state.tvRef.off('value', state.tvCb); } catch (_) {}
+    }
+    state.tvRef = null;
+    state.tvCb = null;
+    state.tvLiveSync = false;
+  }
+
+  function bindTvLiveSync(uid) {
+    detachTvLiveSync();
+    const ref = state.db.ref('settings/frontControls/tvLiveSync');
+    const cb = function (snap) {
+      if (state.role !== 'tv' || state.uid !== uid) return;
+      const on = snap.val() === true;
+      if (on === state.tvLiveSync) return;
+      state.tvLiveSync = on;
+      if (on) syncLocalToServer(null, true); /* 켜지는 순간 서버 상태로 맞추고 이후 모든 조작을 서버에 쓴다 */
+      applyTvUi();
+      if (on) HC.toast('📺 TV 실시간 연동이 켜졌어요. 이 화면에서 바꾸면 모든 화면에 바로 반영됩니다.', 'info');
+    };
+    ref.on('value', cb);
+    state.tvRef = ref;
+    state.tvCb = cb;
+  }
+
   function bindFrontAuth() {
     if (!HC.auth || typeof HC.auth.onAuthStateChanged !== 'function') return;
     HC.auth.onAuthStateChanged(function (user) {
       const uid = user && user.uid ? user.uid : null;
       state.uid = uid;
-      if (!uid) { state.isAdmin = false; return; }
-      HC.isAdminRole(uid).then(function (ok) {
+      if (!uid) {
+        state.isAdmin = false;
+        state.role = null;
+        detachTvLiveSync();
+        applyTvUi();
+        return;
+      }
+      HC.getUserRole(uid).then(function (role) {
         if (state.uid !== uid) return;
-        state.isAdmin = !!ok;
-      }).catch(function () { state.isAdmin = false; });
+        state.role = role || null;
+        state.isAdmin = state.role === 'admin';
+        if (state.role === 'tv') {
+          bindTvLiveSync(uid);
+          applyTvUi();
+        } else {
+          detachTvLiveSync();
+          applyTvUi();
+        }
+      }).catch(function () {
+        if (state.uid !== uid) return;
+        state.isAdmin = false;
+        state.role = null;
+        detachTvLiveSync();
+        applyTvUi();
+      });
     });
   }
 
@@ -1696,9 +1885,10 @@
     els.unlockBadge.addEventListener('click', onGesture);
 
     els.volSlider.addEventListener('input', function () {
-      if (state.frontControlsLocked || state.forceLocked) return; /* 잠기면 볼륨 조절 불가 */
+      if (!isTvActive() && (state.frontControlsLocked || state.forceLocked)) return; /* 잠기면 볼륨 조절 불가 */
       const v = Number(els.volSlider.value);
       applyVolume(v);
+      if (isTvActive()) { writeTvVolume(v); return; } /* TV 실시간 연동: 서버 settings/player.volume 에 쓴다 */
       state.playerOverride = true;
       updateSyncButton();
     });

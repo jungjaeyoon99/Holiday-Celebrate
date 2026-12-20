@@ -72,14 +72,20 @@
     }
   };
 
-  /* roles/{uid} === 'admin' — Console 에서만 지정 (규칙상 쓰기 불가) */
-  HC.isAdminRole = function (uid) {
+  /* roles/{uid} — Console 에서만 지정 (규칙상 쓰기 불가). 'admin' | 'subadmin' | 'tv' */
+  HC.ROLES = ['admin', 'subadmin', 'tv'];
+  HC.getUserRole = function (uid) {
     return new Promise(function (resolve) {
-      if (!HC.db || !uid) { resolve(false); return; }
+      if (!HC.db || !uid) { resolve(null); return; }
       HC.db.ref('roles/' + uid).once('value').then(function (snap) {
-        resolve(snap.val() === 'admin');
-      }).catch(function () { resolve(false); });
+        const v = snap.val();
+        resolve(HC.ROLES.indexOf(v) >= 0 ? v : null);
+      }).catch(function () { resolve(null); });
     });
+  };
+  /* roles/{uid} === 'admin' — 기존 호출 호환 */
+  HC.isAdminRole = function (uid) {
+    return HC.getUserRole(uid).then(function (role) { return role === 'admin'; });
   };
 
   /* ── IP + ipKey ───────────────────────────────────────────────────────── */
@@ -138,7 +144,7 @@
       background: { index: 0 },
       notesScroll: { autoScroll: true, speed: HC.NOTE_SCROLL_SPEED_DEFAULT },
       qrCode: { enabled: true },
-      frontControls: { locked: false, allowBackgroundNext: false },
+      frontControls: { locked: false, allowBackgroundNext: false, tvLiveSync: false },
       sync: { seq: 0, updatedAt: 0, forceLocked: false },
     };
   };
@@ -183,7 +189,7 @@
     const embedTitle = typeof player.embedTitle === 'string' ? player.embedTitle.trim().slice(0, HC.MAX_EMBED_TITLE_LEN) : '';
     const startedRaw = Number(player.startedAt);
     const tdmRaw = Number(player.trackDurationMs);
-    const lastAdvanceBy = player.lastAdvanceBy === 'auto' || player.lastAdvanceBy === 'admin' ? player.lastAdvanceBy : '';
+    const lastAdvanceBy = (player.lastAdvanceBy === 'auto' || player.lastAdvanceBy === 'admin' || player.lastAdvanceBy === 'subadmin' || player.lastAdvanceBy === 'tv') ? player.lastAdvanceBy : '';
     return {
       season: season,
       allowedEmojis: emojis,
@@ -221,6 +227,8 @@
       frontControls: {
         locked: fc.locked === true,
         allowBackgroundNext: fc.allowBackgroundNext === true,
+        /* 없는 예전 DB 도 false 로 안전하게 호환 */
+        tvLiveSync: fc.tvLiveSync === true,
       },
       sync: {
         seq: intOr(sy.seq, 0),

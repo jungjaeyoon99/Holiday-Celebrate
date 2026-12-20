@@ -9,8 +9,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext x='32' y='50' font-size='48' text-anchor='middle'%3E%F0%9F%8E%84%3C/text%3E%3C/svg%3E" />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard-dynamic-subset.css" />
-<link rel="stylesheet" href="../css/base.css?v=20261219e" />
-<link rel="stylesheet" href="../css/admin.css?v=20261219e" />
+<link rel="stylesheet" href="../css/base.css?v=20261220a" />
+<link rel="stylesheet" href="../css/admin.css?v=20261220a" />
 </head>
 <body class="admin-page">
 
@@ -46,7 +46,7 @@
     <h1>관리자 권한이 없습니다</h1>
     <p>이 계정은 관리자로 지정되지 않았어요.<br />
       Firebase Console → Realtime Database → 데이터 탭에서 아래 UID 를
-      <code>roles/{UID} = "admin"</code> 으로 추가해 주세요.</p>
+      <code>roles/{UID} = "admin"</code> (또는 <code>"subadmin"</code> · <code>"tv"</code>) 로 추가해 주세요.</p>
     <p class="uid-line">내 UID <code id="denyUid">—</code></p>
     <div class="btn-row center">
       <button class="btn ghost" id="denySignOutBtn" type="button">로그아웃</button>
@@ -62,7 +62,7 @@
       <div class="admin-brand">
         <span aria-hidden="true">🎄</span>
         <span class="ab-name">Holiday-Celebrate</span>
-        <span class="ab-tag">ADMIN</span>
+        <span class="ab-tag" id="roleBadge">ADMIN</span>
       </div>
       <div class="admin-top-right">
         <a class="btn ghost sm" href="../">학생 페이지 ↗</a>
@@ -76,9 +76,9 @@
     <nav class="admin-tabs" id="adminTabs" role="tablist" aria-label="관리자 메뉴">
       <button class="admin-tab is-active" type="button" role="tab" id="tabMusic" data-tab="music" aria-selected="true" aria-controls="panelMusic" tabindex="0">🎵 음악·배경<span class="tab-badge" id="tabMusicBadge" hidden>0</span></button>
       <button class="admin-tab" type="button" role="tab" id="tabFront" data-tab="front" aria-selected="false" aria-controls="panelFront" tabindex="-1">🎛 전자칠판</button>
-      <button class="admin-tab" type="button" role="tab" id="tabSettings" data-tab="settings" aria-selected="false" aria-controls="panelSettings" tabindex="-1">⚙️ 설정</button>
+      <button class="admin-tab admin-only" type="button" role="tab" id="tabSettings" data-tab="settings" aria-selected="false" aria-controls="panelSettings" tabindex="-1">⚙️ 설정</button>
       <button class="admin-tab" type="button" role="tab" id="tabNotes" data-tab="notes" aria-selected="false" aria-controls="panelNotes" tabindex="-1">💌 쪽지<span class="tab-badge" id="tabNotesBadge" hidden>0</span></button>
-      <button class="admin-tab" type="button" role="tab" id="tabSecurity" data-tab="security" aria-selected="false" aria-controls="panelSecurity" tabindex="-1">🛡️ 보안·로그</button>
+      <button class="admin-tab admin-only" type="button" role="tab" id="tabSecurity" data-tab="security" aria-selected="false" aria-controls="panelSecurity" tabindex="-1">🛡️ 보안·로그</button>
     </nav>
   </div>
 
@@ -88,7 +88,7 @@
     <div class="tab-panel admin-grid is-active" id="panelMusic" data-panel="music" role="tabpanel" aria-labelledby="tabMusic">
 
       <!-- 0. 재생 불가 곡 알림 (playerErrorReports — 학생/게스트 /front 가 보고한 append-only 오류) -->
-      <section class="card admin-sec player-error-alert wide" id="secPlayerErrors" aria-labelledby="hPlayerErrors" hidden>
+      <section class="card admin-sec player-error-alert wide admin-only" id="secPlayerErrors" aria-labelledby="hPlayerErrors" hidden>
         <div class="sec-head">
           <h2 id="hPlayerErrors">⚠️ 재생 불가 곡 알림</h2>
           <span class="sec-sub" id="playerErrorCount">0</span>
@@ -177,22 +177,29 @@
       <section class="card admin-sec wide" id="secFrontLock" aria-labelledby="hFrontLock">
         <div class="sec-head">
           <h2 id="hFrontLock">🎛 전자칠판 조작 권한</h2>
-          <span class="sec-sub" id="frontLockState">—</span>
+          <span class="sec-sub admin-only" id="frontLockState">—</span>
         </div>
-        <div class="toggle-row">
+        <div class="toggle-row admin-only">
           <span class="ns-label" id="frontAllowLabel">전자칠판 음악·볼륨 조작 허용</span>
           <button class="toggle-btn on" id="frontLockToggle" type="button" aria-pressed="true" aria-labelledby="frontAllowLabel frontLockText">
             <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="frontLockText">허용 중</span>
           </button>
         </div>
-        <p class="hint" id="frontLockHint">끄면 /front 하단 재생·볼륨 UI가 완전히 사라져요. 음악은 관리자 설정대로 계속 자동 재생됩니다. 허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.</p>
-        <div class="toggle-row">
+        <p class="hint admin-only" id="frontLockHint">끄면 /front 하단 재생·볼륨 UI가 완전히 사라져요. 음악은 관리자 설정대로 계속 자동 재생됩니다. 허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.</p>
+        <div class="toggle-row admin-only">
           <span class="ns-label" id="bgNextAllowLabel">전자칠판에서 다음 배경 넘기기 허용</span>
           <button class="toggle-btn" id="bgNextAllowToggle" type="button" aria-pressed="false" aria-labelledby="bgNextAllowLabel bgNextAllowText">
             <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="bgNextAllowText">차단됨</span>
           </button>
         </div>
-        <p class="hint" id="bgNextAllowHint">켜면 전자칠판 왼쪽 아래에 작은 <b>다음 배경</b> 버튼이 나타나요. 누르면 배경만 다음 장으로(+1 또는 처음으로) 넘어가고, 음악·볼륨·다른 설정은 바꿀 수 없어요. 허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.</p>
+        <p class="hint admin-only" id="bgNextAllowHint">켜면 전자칠판 왼쪽 아래에 작은 <b>다음 배경</b> 버튼이 나타나요. 누르면 배경만 다음 장으로(+1 또는 처음으로) 넘어가고, 음악·볼륨·다른 설정은 바꿀 수 없어요. 허용해도 전자칠판에서만 개별 조절되며 서버 설정은 바뀌지 않아요. 오른쪽 ‘실시간 연동’ 버튼으로 서버 상태에 맞출 수 있어요.</p>
+        <div class="toggle-row admin-only">
+          <span class="ns-label" id="tvLiveSyncLabel">TV 계정 실시간 연동 허용</span>
+          <button class="toggle-btn" id="tvLiveSyncToggle" type="button" aria-pressed="false" aria-labelledby="tvLiveSyncLabel tvLiveSyncText">
+            <span class="knob" aria-hidden="true"></span><span class="toggle-text" id="tvLiveSyncText">차단됨</span>
+          </button>
+        </div>
+        <p class="hint admin-only" id="tvLiveSyncHint">켜면 <code>/front</code> 에 <b>TV 계정</b>으로 로그인한 화면이 재생·음량·다음 배경 조작을 Firebase 에 실시간으로 반영해요. 켜져 있는 동안 다른 전자칠판과 학생 화면이 그 TV 를 따라가요. 끄면 TV 계정은 일반 전자칠판처럼 이 화면에서만 동작하고 서버에는 쓰지 않아요.</p>
 
         <!-- 모든 전자칠판을 지금 서버 설정 상태로 즉시 되돌리는 강제 실시간 연동 -->
         <div class="force-sync-panel" id="forceSyncPanel">
@@ -204,7 +211,7 @@
             </div>
             <button class="btn primary force-sync-btn" id="forceSyncBtn" type="button">🔄 모든 화면 실시간 강제 연동</button>
           </div>
-          <div class="force-lock-row">
+          <div class="force-lock-row admin-only">
             <div class="force-lock-text">
               <span class="ns-label" id="forceLockLabel">강제 실시간 연동 고정</span>
               <p class="hint" id="forceLockHint">켜면 모든 전자칠판이 서버 상태에 강제로 고정되어 음악·볼륨·배경을 로컬에서 바꿀 수 없어요 (끄면 기존 허용 설정대로 돌아가요).</p>
@@ -217,7 +224,7 @@
       </section>
 
       <!-- 4-1. 쪽지 자동 스크롤 -->
-      <section class="card admin-sec wide" id="secNoteScroll" aria-labelledby="hNoteScroll">
+      <section class="card admin-sec wide admin-only" id="secNoteScroll" aria-labelledby="hNoteScroll">
         <div class="sec-head">
           <h2 id="hNoteScroll">🔃 쪽지 자동 스크롤</h2>
           <span class="sec-sub" id="noteScrollState">—</span>
@@ -240,7 +247,7 @@
       </section>
 
       <!-- 4-2. 학생 페이지 QR 코드 -->
-      <section class="card admin-sec wide" id="secQr" aria-labelledby="hQr">
+      <section class="card admin-sec wide admin-only" id="secQr" aria-labelledby="hQr">
         <div class="sec-head">
           <h2 id="hQr">📱 학생 페이지 QR 코드</h2>
           <span class="sec-sub" id="qrState">—</span>
@@ -258,7 +265,7 @@
     </div>
 
     <!-- ══ 탭 3 · ⚙️ 설정 ═══════════════════════════════════════════════ -->
-    <div class="tab-panel admin-grid" id="panelSettings" data-panel="settings" role="tabpanel" aria-labelledby="tabSettings" hidden>
+    <div class="tab-panel admin-grid admin-only" id="panelSettings" data-panel="settings" role="tabpanel" aria-labelledby="tabSettings" hidden>
 
       <!-- 3. 시즌 설정 -->
       <section class="card admin-sec" id="secSeason" aria-labelledby="hSeason">
@@ -340,7 +347,7 @@
     </div>
 
     <!-- ══ 탭 5 · 🛡️ 보안·로그 ═════════════════════════════════════════ -->
-    <div class="tab-panel admin-grid" id="panelSecurity" data-panel="security" role="tabpanel" aria-labelledby="tabSecurity" hidden>
+    <div class="tab-panel admin-grid admin-only" id="panelSecurity" data-panel="security" role="tabpanel" aria-labelledby="tabSecurity" hidden>
 
       <!-- 7. IP 차단 목록 · 접속 기록 -->
       <section class="card admin-sec wide" id="secBans" aria-labelledby="hBans">
@@ -370,6 +377,19 @@
     </div>
 
   </main>
+
+  <!-- ══ TV 계정 전용 안내 (admin 기능 없음) ══════════════════════════════ -->
+  <section class="card admin-sec tv-notice-card" id="tvNoticeCard" aria-labelledby="hTvNotice" hidden>
+    <div class="tv-notice-emoji" aria-hidden="true">📺</div>
+    <h1 id="hTvNotice">TV 전용 계정</h1>
+    <p class="tv-notice-text">이 계정은 전자칠판(<code>/front</code>) 실시간 연동 전용 <b>TV 계정</b>이에요.<br />
+      TV 계정은 관리자 패널에 로그인할 수 있지만 이 콘솔의 음악·배경·쪽지·설정·보안 기능은 사용할 수 없어요.</p>
+    <p class="hint">관리자가 <b>🎛 전자칠판 → TV 계정 실시간 연동 허용</b>을 켜면 <code>/front</code> 에서 조작한 재생·음량·배경이 Firebase 에 실시간으로 반영되어 모든 전자칠판이 따라가요.</p>
+    <div class="btn-row center tv-notice-actions">
+      <a class="btn primary" id="tvGoFrontBtn" href="../front/">📺 전자칠판(/front)으로 이동</a>
+      <button class="btn ghost" id="tvSignOutBtn" type="button">로그아웃</button>
+    </div>
+  </section>
 </div>
 
 <div class="toast-host" aria-live="polite"></div>
@@ -378,7 +398,7 @@
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="../firebase-config.js"></script>
-<script src="../js/common.js?v=20261219e"></script>
-<script src="../js/admin.js?v=20261219e"></script>
+<script src="../js/common.js?v=20261220a"></script>
+<script src="../js/admin.js?v=20261220a"></script>
 </body>
 </html>

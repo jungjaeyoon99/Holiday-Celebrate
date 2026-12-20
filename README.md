@@ -17,7 +17,7 @@
 | Firebase 프로젝트 | ✅ `holiday-celebrate` (`firebase-config.js` 에 연결됨) |
 | Firebase Auth 이메일/비밀번호 | ⬜ Console 에서 사용 설정 필요 |
 | Realtime Database 규칙 게시 | ⬜ **Console 에 `database.rules.json` 붙여넣고 게시** (게시 전에는 모든 접근 401/거부) |
-| 관리자 지정 | ⬜ Console → 데이터 탭에서 `roles/{내 UID} = "admin"` 직접 추가 (앱에서는 변경 불가) |
+| 관리자 지정 | ⬜ Console → 데이터 탭에서 `roles/{내 UID} = "admin"` 직접 추가 (앱에서는 변경 불가). 서브 관리자는 `"subadmin"`, TV 계정은 `"tv"` |
 | 곡 목록 (`christmas/song/list.txt`) | ✅ 52곡 (시간순) · **YouTube 공식 오디오 스트리밍 전용** (GitHub 파일 용량 제한 때문에 mp3 업로드 안 함) · 52곡 전부 **실제 Chromium 임베드(IFrame Player) 재생 검증** 완료 — #27(`aJNwmivj-IE`, 오류 150)만 재생 불가라 공식 채널 Lyric Video `EpaS5Us6u6s`(4:14)로 교체 (`scratch/hc-test/real_embed_audit.json`) |
 | 단일 YouTube 임베드 모드 | ✅ 관리자 콘솔에서 **플레이리스트 ↔ 단일 임베드** 전환 가능 (기본 `q-ZFpbrokMg` · 주소/ID 입력 · 제목 자동 조회 · loop) |
 | 배경 (`christmas/background/`) | ✅ 14장 (`0.png` ~ `13.png`, `manifest.json`) — 원본 파일은 수정하지 않음 |
@@ -156,8 +156,10 @@
 - 오른쪽 위 아주 작은 `home | admin` 링크
 
 ### 관리자 콘솔 — `/admin/`
-- 이메일/비밀번호 로그인 → `roles/{uid} === 'admin'` 확인
-  - 관리자가 아니면 **“관리자 권한이 없습니다”** + 내 UID + 로그아웃 버튼
+- 이메일/비밀번호 로그인 → `roles/{uid}` 가 `'admin'` · `'subadmin'` · `'tv'` 중 하나인지 확인 (헤더 배지 `ADMIN` / `SUBADMIN` / `TV`)
+  - 그 외 계정이면 **“관리자 권한이 없습니다”** + 내 UID + 로그아웃 버튼
+  - **`subadmin` (서브 관리자)** — `🎵 음악·배경`(음악 제어·배경 제어만, 재생 불가 곡 알림 숨김) · `🎛 전자칠판`(**`🔄 모든 화면 실시간 강제 연동` 버튼과 마지막 연동 시각만**) · `💌 쪽지`(**삭제(소프트 삭제) 버튼만** — 편집·복구·IP 차단 없음) 3개 탭만 표시. `⚙️ 설정` · `🛡️ 보안·로그` 탭은 숨겨지고 `#settings`·`#security` 해시는 `#music` 으로 이동. `ipBans`·`visitorLogs`·`playerErrorReports` 는 구독하지 않음(콘솔 오류 0건). 모든 `settings/player` 쓰기는 `lastAdvanceBy: 'subadmin'`, 쪽지 삭제는 `deletedAt` 서버 시각 · `deletedBy` 본인 UID
+  - **`tv` (TV 계정)** — 관리자 콘솔에는 로그인되지만 탭·컨트롤·데이터 표가 전혀 없고 **`📺 TV 전용 계정`** 안내 카드(전자칠판 `/front` 으로 이동 버튼 + 로그아웃)만 표시
 - **5개 탭 UI** (sticky 탭 바 · `location.hash` 로 활성 탭 기억 · 페이드인 전환 · 키보드 ←/→/Home/End · 모바일 가로 스크롤 · 페이지 가로 넘침 0 · 각 탭은 자기 카드만 표시):
   1. **`🎵 음악·배경`** (`#music`) — ⚠️ 재생 불가 곡 알림(있을 때만) + 🎵 음악 제어 + 🖼️ 배경 제어
   2. **`🎛 전자칠판`** (`#front`) — 🎛 전자칠판 조작 권한 + 🔃 쪽지 자동 스크롤 + 📱 학생 페이지 QR 코드
@@ -187,7 +189,23 @@
      - **편집**(이름·내용) · **삭제(소프트 삭제)** / **복구** · **IP 차단** / **차단 해제**
   - **🚫 IP 차단 목록 · 접속 기록** — `ipBans` 전체(차단됨/해제됨 · 다시 차단/차단 해제) + `visitorLogs/{시즌}` 최근 50건(IP·경로·시각·빠른 차단 버튼)
 - 로그아웃 버튼 · 학생 페이지 / 전자칠판 바로가기
-- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261219d` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- 모든 `css/*.css` · `js/*.js` 링크에 `?v=20261220a` 캐시 버스팅 적용 (`admin/`, `front/`, `/`)
+- **역할별 권한 요약 (`database.rules.json` · Console 에서만 `roles/{uid}` 편집)**:
+
+| 기능 | guest · user | tv (`tvLiveSync=false`) | tv (`tvLiveSync=true`) | subadmin | admin |
+|---|---|---|---|---|---|
+| `settings/player` 제어 (재생·곡·음량·모드) | ✕ (시간 검증된 `auto` 다음 곡만) | ✕ (시간 검증된 `auto` 다음 곡만) | ○ 단, `lastAdvanceBy:'tv'` · 같은 곡/±1/51↔0 만 · `mode`·`embed*` 변경 불가 | ○ `lastAdvanceBy:'subadmin'` · 완전한 13필드 모양 · `updatedAt===now` | ○ |
+| `settings/background` | ✕ | ✕ | ○ (`tvLiveSync===true` 일 때) | ○ | ○ |
+| `settings/sync` 강제 연동 (`seq+1`) | ✕ | ✕ | ✕ | ○ (`forceLocked` 변경 불가) | ○ (`forceLocked` 포함) |
+| `settings/frontControls` (`locked`·`allowBackgroundNext`·`tvLiveSync`) | ✕ | ✕ | ✕ | ✕ | ○ |
+| `settings/season`·`allowedEmojis`·`limits`·`notesScroll`·`qrCode` | ✕ | ✕ | ✕ | ✕ | ○ |
+| 쪽지 작성(guest append) | ○ | ○ | ○ | ○ | ○ |
+| 쪽지 삭제(소프트 삭제) | ✕ | ✕ | ✕ | ○ (본문·작성자 수정 불가 · `deletedAt===now` · `deletedBy===auth.uid`) | ○ (편집·복구 포함) |
+| `ipBans` · `visitorLogs` · `playerErrorReports` 관리/읽기 | ✕ (`ipBans/{ipKey}` 단일 키 읽기만 기존 규칙대로 공개) | ✕ | ✕ | ✕ | ○ |
+| `roles/{uid}` 읽기/쓰기 | 본인 것만 읽기 · 쓰기 ✕ | 본인 것만 읽기 · 쓰기 ✕ | 본인 것만 읽기 · 쓰기 ✕ | 본인 것만 읽기 · 쓰기 ✕ | 읽기 ○ · 쓰기 ✕ |
+
+  - **`tv` 계정의 `/front`**: 로그인된 uid 가 `roles/{uid} === 'tv'` 면 `settings/frontControls/tvLiveSync` 를 구독한다. **켜져 있으면** 상단에 작은 `📺 TV 실시간 연동 중` 배지가 뜨고, 잠금·허용 설정과 무관하게 하단 플레이어와 `🖼 다음 배경 ›` 버튼이 보이며 재생/일시정지·이전/다음·음량·다음 배경·곡 끝(`ENDED`) 동작이 Firebase `settings/player`(`lastAdvanceBy:'tv'`) · `settings/background` 에 직접 쓰여 다른 전자칠판·학생 화면이 실시간으로 따라온다. **꺼져 있으면** 일반 로컬 전용 `/front` 처럼 아무 설정에도 쓰지 않는다
+  - **상위 권한 상승 차단**: `roles/{uid}` 는 어느 클라이언트에서도 쓸 수 없고(`.write:false`), `subadmin`·`tv` 는 `roles`·`ipBans`·`settings/frontControls`·`settings/sync.forceLocked`·`settings/season`·`settings/allowedEmojis`·`settings/limits`·`settings/notesScroll`·`settings/qrCode`·`playerErrorReports` 에 접근할 수 없다 (규칙 시뮬레이션 262개 쓰기 + 53개 읽기 시도 모두 차단)
 
 ---
 
@@ -208,12 +226,12 @@
                 "embedLoop": true,                // 끝나면 반복
                 "startedAt": 1766...,             // 현재 곡 시작(또는 재시작) 서버 시각 (ms)
                 "trackDurationMs": 242000,         // 현재 곡 길이 (30000~900000ms)
-                "lastAdvanceBy": "admin" },        // "admin" | "auto"
+                "lastAdvanceBy": "admin" },        // "admin" | "auto" | "subadmin" | "tv" (역할별 규칙 강제)
     "background": { "index": 0, "updatedAt": 1766... },
     "notesScroll": { "autoScroll": true, "speed": 28 },  // speed: 5~120 (px/s)
     "qrCode": { "enabled": true },                       // 전자칠판에 학생 페이지 QR 표시
-    "frontControls": { "locked": false, "allowBackgroundNext": false },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 (admin 전용)
-    "sync": { "seq": 0, "updatedAt": 0, "forceLocked": false }  // 강제 실시간 연동 신호·고정 (admin 전용)
+    "frontControls": { "locked": false, "allowBackgroundNext": false, "tvLiveSync": false },  // 음악·볼륨 잠금 / 다음 배경 넘기기 허용 / TV 실시간 연동 허용 (admin 전용)
+    "sync": { "seq": 0, "updatedAt": 0, "forceLocked": false }  // 강제 실시간 연동 신호·고정 (admin 전용 · subadmin 은 seq+1 트리거만 가능)
   },
   "notes/{시즌}/{noteId}": {
     "name": "민수", "nameKey": "민수", "text": "메리 크리스마스!",
@@ -356,7 +374,7 @@ Chrome/Edge 는 사용자가 페이지와 상호작용하기 전에는 **소리�
 ## 8. 규칙 게시 전 체크리스트
 
 - [ ] Authentication → Sign-in method → 이메일/비밀번호 **사용 설정**
-- [ ] 관리자 계정 생성 → UID 확인 → Realtime Database 데이터 탭에 `roles/{UID} = "admin"` 추가
+- [ ] 관리자 계정 생성 → UID 확인 → Realtime Database 데이터 탭에 `roles/{UID} = "admin"` 추가 (서브 관리자 `"subadmin"`, TV 계정 `"tv"` 는 해당 계정 UID 아래에)
 - [ ] Realtime Database 규칙에 `database.rules.json` 붙여넣고 **게시**
 - [ ] GitHub Pages 켜기 (`main` / root) + Custom domain `hc.jjy0205.site` + DNS CNAME
 - [ ] https://hc.jjy0205.site/admin/ 로그인 → 음악/배경/시즌/이모지/제한/메모/차단 동작 확인

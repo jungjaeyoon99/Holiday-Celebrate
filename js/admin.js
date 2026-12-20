@@ -1,8 +1,10 @@
 /* ==========================================================================
    Holiday-Celebrate — js/admin.js
    관리자 콘솔(admin/index.html):
-   로그인(이메일/비밀번호) → roles/{uid} === 'admin' 확인 →
-   음악 · 배경 · 시즌 · 이모지 · 메모 제한 · 학생 메모 관리 · IP 차단/접속 기록
+   로그인(이메일/비밀번호) → roles/{uid} === 'admin' | 'subadmin' | 'tv' 확인
+   · admin    : 음악 · 배경 · 시즌 · 이모지 · 메모 제한 · 학생 메모 관리 · IP 차단/접속 기록
+   · subadmin : 음악·배경 · 모든 화면 실시간 강제 연동 · 쪽지 삭제(soft-delete)만
+   · tv       : 콘솔 기능 없음 — /front 실시간 연동 전용 안내 카드만
    ========================================================================== */
 (function () {
   'use strict';
@@ -26,6 +28,10 @@
     adminView: $('#adminView'),
     whoEmail: $('#whoEmail'),
     signOutBtn: $('#signOutBtn'),
+    roleBadge: $('#roleBadge'),
+    tvNoticeCard: $('#tvNoticeCard'),
+    tvSignOutBtn: $('#tvSignOutBtn'),
+    hFrontLock: $('#hFrontLock'),
 
     /* 탭 UI */
     adminTabs: $('#adminTabs'),
@@ -107,6 +113,8 @@
     frontLockText: $('#frontLockText'),
     bgNextAllowToggle: $('#bgNextAllowToggle'),
     bgNextAllowText: $('#bgNextAllowText'),
+    tvLiveSyncToggle: $('#tvLiveSyncToggle'),
+    tvLiveSyncText: $('#tvLiveSyncText'),
 
     /* 모든 화면 실시간 강제 연동 */
     forceSyncBtn: $('#forceSyncBtn'),
@@ -133,6 +141,7 @@
     auth: null,
     uid: null,
     email: null,
+    role: null,           /* 'admin' | 'subadmin' | 'tv' */
     settings: HC.defaultSettings(),
     seasons: [{ id: 'christmas', name: '크리스마스', emoji: '🎄' }],
     notesAllSeasons: [],
@@ -164,17 +173,26 @@
     playerErrorsListener: null,
   };
 
-  /* ── 탭 UI (location.hash 로 활성 탭 기억) ─────────────────────────────── */
+  /* ── 탭 UI (location.hash 로 활성 탭 기억) ───────────────────────────────
+     역할별 허용 탭: admin = 5탭 전부 · subadmin = 음악·배경 / 전자칠판(강제 연동만) / 쪽지 · tv = 없음 */
   const TAB_IDS = ['music', 'front', 'settings', 'notes', 'security'];
+  const ROLE_TABS = { admin: TAB_IDS, subadmin: ['music', 'front', 'notes'], tv: [] };
+
+  function allowedTabs() {
+    if (state.role && ROLE_TABS[state.role]) return ROLE_TABS[state.role];
+    return TAB_IDS;
+  }
 
   function tabFromHash() {
     const raw = String((window.location && window.location.hash) || '').replace(/^#/, '').toLowerCase();
-    return TAB_IDS.indexOf(raw) >= 0 ? raw : null;
+    return allowedTabs().indexOf(raw) >= 0 ? raw : null;
   }
 
   function activateTab(id, opts) {
     opts = opts || {};
-    if (TAB_IDS.indexOf(id) < 0) id = 'music';
+    const tabs = allowedTabs();
+    if (!tabs.length) return; /* tv: 탭 없음 */
+    if (tabs.indexOf(id) < 0) id = tabs[0];
     const changed = state.activeTab !== id;
     state.activeTab = id;
     els.adminTabsButtons.forEach(function (btn) {
@@ -203,7 +221,34 @@
   }
 
   function syncTabFromHash() {
-    activateTab(tabFromHash() || 'music');
+    const tabs = allowedTabs();
+    if (!tabs.length) return; /* tv: 탭 없음 */
+    activateTab(tabFromHash() || tabs[0]);
+  }
+
+  /* ── 역할별 화면 구성 (admin · subadmin · tv) ─────────────────────────── */
+  function applyRoleUi(role) {
+    state.role = role || null;
+    const isTv = role === 'tv';
+    const isSub = role === 'subadmin';
+    document.body.setAttribute('data-role', role || '');
+    if (els.roleBadge) {
+      els.roleBadge.textContent = role === 'subadmin' ? 'SUBADMIN' : role === 'tv' ? 'TV' : 'ADMIN';
+      els.roleBadge.classList.toggle('role-subadmin', isSub);
+      els.roleBadge.classList.toggle('role-tv', isTv);
+    }
+    if (els.adminTabs) els.adminTabs.hidden = isTv;
+    if (els.tvNoticeCard) els.tvNoticeCard.hidden = !isTv;
+    if (isTv) {
+      els.tabPanels.forEach(function (p) { p.hidden = true; p.classList.remove('is-active'); });
+    }
+    if (els.hFrontLock) els.hFrontLock.textContent = isSub ? '🔄 모든 화면 실시간 강제 연동' : '🎛 전자칠판 조작 권한';
+    if (els.playerErrorAlert) els.playerErrorAlert.hidden = true;
+  }
+
+  /* 이 역할이 settings/player 에 기록할 lastAdvanceBy 값 (규칙이 역할별로 강제) */
+  function actorLabel() {
+    return state.role === 'subadmin' ? 'subadmin' : 'admin';
   }
 
   /* ── 공통 helpers ─────────────────────────────────────────────────────── */
@@ -300,7 +345,8 @@
 
   /* ── 렌더: 전체 ───────────────────────────────────────────────────────── */
   function renderAll(seasonChanged) {
-    setPlayerErrorsSeason(state.settings.season);
+    const isAdmin = state.role === 'admin';
+    if (isAdmin) setPlayerErrorsSeason(state.settings.season);
     renderPlayerSection();
     renderBackgroundSection();
     renderSeasonSection();
@@ -315,7 +361,8 @@
 
     const season = state.settings.season;
     if (state.notesFollow && state.notesSeason !== season) setNotesSeason(season);
-    if (!state.logSeason) setLogSeason(season);
+    /* ipBans · visitorLogs · playerErrorReports 는 admin 전용 읽기 — subadmin 은 구독하지 않는다 (PERMISSION_DENIED 0건) */
+    if (isAdmin && !state.logSeason) setLogSeason(season);
     if (state.assetSeason !== season) ensureAssets(season);
     if (seasonChanged && state.notesSeason && state.notesSeason !== season && !state.notesFollow) { /* 유지 */ }
   }
@@ -422,6 +469,7 @@
   }
 
   function handlePlayerErrorAction(ev) {
+    if (state.role !== 'admin') return; /* playerErrorReports 는 admin 전용 */
     const btn = ev.target.closest ? ev.target.closest('[data-pe-action]') : null;
     if (!btn) return;
     const li = btn.closest ? btn.closest('.pe-item') : null;
@@ -569,11 +617,11 @@
       trackDurationMs: Number(p.trackDurationMs) > 0
         ? HC.clampTrackDurationMs(p.trackDurationMs)
         : HC.trackDurationMs(n > 0 ? state.tracks[baseIdx] : null),
-      lastAdvanceBy: 'admin',
+      lastAdvanceBy: actorLabel(),
     };
     const next = Object.assign({}, base, patch);
     if (patch.commandSeq === undefined) next.commandSeq = base.commandSeq + 1;
-    next.lastAdvanceBy = 'admin';
+    next.lastAdvanceBy = actorLabel();
     next.updatedAt = HC.serverTimestamp();
 
     const nextIdx = n > 0 ? HC.mod(next.trackIndex, n) : next.trackIndex;
@@ -617,7 +665,7 @@
     try {
       const title = await HC.fetchYouTubeTitle(videoId);
       if (title && !state.settings.player.embedTitle) {
-        await state.db.ref('settings/player').update({ embedTitle: title, updatedAt: Date.now() });
+        await writePlayer({ embedTitle: title });
         HC.toast('YouTube 제목을 불러와 표시 제목으로 저장했어요.', 'info');
       }
     } catch (_) {
@@ -654,7 +702,10 @@
   }
 
   const writeVolumeDebounced = HC.debounce(function (v) {
-    state.db.ref('settings/player').update({ volume: Math.round(v), updatedAt: Date.now() }).catch(function (err) {
+    const patch = { volume: Math.round(v), updatedAt: HC.serverTimestamp(), lastAdvanceBy: actorLabel() };
+    /* 규칙상 admin/subadmin 은 startedAt > 0 인 완전한 player 모양만 쓸 수 있다 (예전 DB 보호) */
+    if (!(Number(state.settings.player.startedAt) > 0)) patch.startedAt = HC.serverTimestamp();
+    state.db.ref('settings/player').update(patch).catch(function (err) {
       HC.toast('음량 저장 실패: ' + friendlyErr(err), 'err');
     });
   }, 180);
@@ -836,9 +887,15 @@
     els.frontLockToggle.setAttribute('aria-pressed', String(allowMusic));
     els.frontLockText.textContent = allowMusic ? '허용 중' : '차단됨';
     const bgNext = !!state.settings.frontControls.allowBackgroundNext;
+    const tvOn = !!(state.settings.frontControls && state.settings.frontControls.tvLiveSync);
     els.bgNextAllowToggle.classList.toggle('on', bgNext);
     els.bgNextAllowToggle.setAttribute('aria-pressed', String(bgNext));
     els.bgNextAllowText.textContent = bgNext ? '허용 중' : '차단됨';
+    if (els.tvLiveSyncToggle) {
+      els.tvLiveSyncToggle.classList.toggle('on', tvOn);
+      els.tvLiveSyncToggle.setAttribute('aria-pressed', String(tvOn));
+      if (els.tvLiveSyncText) els.tvLiveSyncText.textContent = tvOn ? '허용 중' : '차단됨';
+    }
     els.frontLockState.textContent = '음악 ' + (allowMusic ? '허용' : '차단') + ' · 배경 ' + (bgNext ? '허용' : '차단');
   }
 
@@ -942,18 +999,21 @@
       return;
     }
 
+    const isAdmin = state.role === 'admin';
+    const isSubadmin = state.role === 'subadmin';
+
     els.notesList.innerHTML = shown.map(function (e) {
       const n = e.note;
       const id = e.id;
       const deleted = n.deleted === true;
-      const banned = banIsBanned(n.ipKey);
+      const banned = isAdmin && banIsBanned(n.ipKey);
       const badges = [];
       if (deleted) badges.push('<span class="badge deleted">삭제됨</span>');
       else if (n.restoredAt) badges.push('<span class="badge restored">복구됨</span>');
       if (n.editedAt) badges.push('<span class="badge warn">편집됨</span>');
       if (banned) badges.push('<span class="badge deleted">IP 차단됨</span>');
 
-      if (state.editingId === id) {
+      if (isAdmin && state.editingId === id) {
         return '<article class="note-item' + (deleted ? ' is-deleted' : '') + '" data-id="' + HC.esc(id) + '">' +
           '<div class="ni-top"><strong class="ni-name">' + HC.esc(n.name || '') + '</strong>' + badges.join('') +
           '<span class="ni-time">' + HC.esc(HC.fmtDateTime(n.createdAt)) + '</span></div>' +
@@ -976,13 +1036,17 @@
         (n.restoredAt ? '<span>복구 ' + HC.esc(HC.fmtDateTime(n.restoredAt)) + '</span>' : '') +
         '</div>' +
         '<div class="ni-actions">' +
-        '<button class="btn tiny ghost" type="button" data-act="edit">편집</button>' +
-        (deleted
-          ? '<button class="btn tiny green" type="button" data-act="restore">복구</button>'
-          : '<button class="btn tiny danger" type="button" data-act="delete">삭제</button>') +
-        (banned
-          ? '<button class="btn tiny ghost" type="button" data-act="unban">차단 해제</button>'
-          : '<button class="btn tiny ghost" type="button" data-act="ban">IP 차단</button>') +
+        (isAdmin
+          ? '<button class="btn tiny ghost" type="button" data-act="edit">편집</button>' +
+            (deleted
+              ? '<button class="btn tiny green" type="button" data-act="restore">복구</button>'
+              : '<button class="btn tiny danger" type="button" data-act="delete">삭제</button>') +
+            (banned
+              ? '<button class="btn tiny ghost" type="button" data-act="unban">차단 해제</button>'
+              : '<button class="btn tiny ghost" type="button" data-act="ban">IP 차단</button>')
+          : (isSubadmin && !deleted
+              ? '<button class="btn tiny danger" type="button" data-act="delete">삭제</button>'
+              : '')) +
         '</div></article>';
     }).join('');
   }
@@ -998,6 +1062,10 @@
     if (!note || !state.notesSeason) return;
     const season = state.notesSeason;
     const ref = state.db.ref('notes/' + season + '/' + id);
+
+    /* 권한 밖 동작은 UI 뿐 아니라 핸들러에서도 차단 (subadmin: 삭제만 가능) */
+    if (act !== 'delete' && state.role !== 'admin') return;
+    if (act === 'delete' && state.role !== 'admin' && state.role !== 'subadmin') return;
 
     if (act === 'edit') {
       state.editingId = id;
@@ -1028,9 +1096,12 @@
       return;
     }
     if (act === 'delete') {
-      if (!window.confirm('이 메모를 삭제할까요?\n삭제해도 [삭제됨] 탭에서 복구할 수 있어요.')) return;
-      ref.update(HC.softDeletePayload(state.uid, Date.now())).then(function () {
-        HC.toast('메모를 삭제했어요. (복구 가능)', 'ok');
+      const sub = state.role === 'subadmin';
+      if (!window.confirm(sub ? '이 메모를 삭제할까요?\n삭제한 메모는 관리자가 복구할 수 있어요.' : '이 메모를 삭제할까요?\n삭제해도 [삭제됨] 탭에서 복구할 수 있어요.')) return;
+      /* 규칙상 subadmin 의 deletedAt 은 서버 now 와 정확히 같아야 한다 (admin 은 > 0) */
+      const payload = HC.softDeletePayload(state.uid, sub ? HC.serverTimestamp() : Date.now());
+      ref.update(payload).then(function () {
+        HC.toast(sub ? '메모를 삭제했어요.' : '메모를 삭제했어요. (복구 가능)', 'ok');
       }).catch(function (err) { HC.toast('삭제 실패: ' + friendlyErr(err), 'err'); });
       return;
     }
@@ -1167,6 +1238,7 @@
     });
     els.signOutBtn.addEventListener('click', function () { if (state.auth) state.auth.signOut(); });
     els.denySignOutBtn.addEventListener('click', function () { if (state.auth) state.auth.signOut(); });
+    if (els.tvSignOutBtn) els.tvSignOutBtn.addEventListener('click', function () { if (state.auth) state.auth.signOut(); });
 
     /* 음악 — 재생 모드 */
     els.modeList.addEventListener('click', function () { setPlayerMode('list'); });
@@ -1182,9 +1254,8 @@
     });
     els.embedLoopCheck.addEventListener('change', function () {
       const checked = els.embedLoopCheck.checked;
-      state.db.ref('settings/player').update({ embedLoop: checked, updatedAt: Date.now() }).catch(function (err) {
-        HC.toast('반복 설정 저장 실패: ' + friendlyErr(err), 'err');
-      });
+      /* writePlayer 로 통일 — subadmin 도 lastAdvanceBy 'subadmin' · 완전한 player 모양으로 쓸 수 있다 */
+      writePlayer({ embedLoop: checked });
     });
 
     if (els.playerErrorList) els.playerErrorList.addEventListener('click', handlePlayerErrorAction);
@@ -1280,18 +1351,22 @@
     });
     if (els.adminTabs) {
       els.adminTabs.addEventListener('keydown', function (ev) {
-        let idx = TAB_IDS.indexOf(state.activeTab);
-        if (ev.key === 'ArrowRight') idx = (idx + 1) % TAB_IDS.length;
-        else if (ev.key === 'ArrowLeft') idx = (idx - 1 + TAB_IDS.length) % TAB_IDS.length;
+        const tabs = allowedTabs();
+        if (!tabs.length) return;
+        let idx = tabs.indexOf(state.activeTab);
+        if (idx < 0) idx = 0;
+        if (ev.key === 'ArrowRight') idx = (idx + 1) % tabs.length;
+        else if (ev.key === 'ArrowLeft') idx = (idx - 1 + tabs.length) % tabs.length;
         else if (ev.key === 'Home') idx = 0;
-        else if (ev.key === 'End') idx = TAB_IDS.length - 1;
+        else if (ev.key === 'End') idx = tabs.length - 1;
         else return;
         ev.preventDefault();
-        activateTab(TAB_IDS[idx], { smooth: true, focus: true });
+        activateTab(tabs[idx], { smooth: true, focus: true });
       });
     }
     window.addEventListener('hashchange', function () {
-      activateTab(tabFromHash() || 'music');
+      if (!allowedTabs().length) return;
+      activateTab(tabFromHash() || allowedTabs()[0]);
     });
 
     /* 제한 */
@@ -1371,6 +1446,21 @@
         state.settings.frontControls.allowBackgroundNext = prev;
         renderFrontLockSection();
         HC.toast('다음 배경 넘기기 설정 저장 실패: ' + friendlyErr(err), 'err');
+      });
+    });
+
+    /* TV 계정 실시간 연동 허용 (settings/frontControls/tvLiveSync) — ON=허용 중(오른쪽·초록) / OFF=차단됨(왼쪽·회색) */
+    if (els.tvLiveSyncToggle) els.tvLiveSyncToggle.addEventListener('click', function () {
+      const prev = !!(state.settings.frontControls && state.settings.frontControls.tvLiveSync);
+      const next = !prev;
+      state.settings.frontControls.tvLiveSync = next;
+      renderFrontLockSection();
+      state.db.ref('settings/frontControls').update({ tvLiveSync: next }).then(function () {
+        HC.toast(next ? 'TV 계정 실시간 연동을 허용했어요. 이제 /front 에서 TV 계정으로 조작한 내용이 모든 화면에 실시간으로 반영됩니다.' : 'TV 계정 실시간 연동을 차단했어요. TV 계정은 /front 에서 이 화면에서만 동작합니다.', 'ok');
+      }).catch(function (err) {
+        state.settings.frontControls.tvLiveSync = prev;
+        renderFrontLockSection();
+        HC.toast('TV 계정 실시간 연동 설정 저장 실패: ' + friendlyErr(err), 'err');
       });
     });
 
@@ -1478,15 +1568,19 @@
       renderAll(hadSettings && prevSeason !== state.settings.season);
     });
 
-    /* ipBans */
-    const bansRef = state.db.ref('ipBans');
-    onVal(bansRef, 'value', function (snap) {
-      const obj = snap.val();
-      state.bans = obj && typeof obj === 'object' ? obj : {};
-      renderBanList();
-      renderLogList();
-      renderNotesList();
-    });
+    /* ipBans — admin 전용 읽기 (subadmin 은 구독하지 않아 PERMISSION_DENIED 0건) */
+    if (state.role === 'admin') {
+      const bansRef = state.db.ref('ipBans');
+      onVal(bansRef, 'value', function (snap) {
+        const obj = snap.val();
+        state.bans = obj && typeof obj === 'object' ? obj : {};
+        renderBanList();
+        renderLogList();
+        renderNotesList();
+      });
+    } else {
+      state.bans = {};
+    }
 
     discoverSeasons();
   }
@@ -1503,14 +1597,16 @@
         state.notesSeason = null;
         state.notesListener = null;
         state.logsListener = null;
+        applyRoleUi(null);
         showView('login');
         return;
       }
-      HC.isAdminRole(user.uid).then(function (ok) {
+      HC.getUserRole(user.uid).then(function (role) {
         if (token !== state.authToken) return;
-        if (!ok) {
+        if (!role) {
           detachAll();
           state.uid = null;
+          applyRoleUi(null);
           els.denyUid.textContent = user.uid;
           showView('deny');
           return;
@@ -1519,9 +1615,23 @@
         state.email = user.email || '';
         els.whoEmail.textContent = user.email || user.uid;
         els.whoEmail.title = user.uid;
-        syncTabFromHash();
+        applyRoleUi(role);
         showView('admin');
+        if (role === 'tv') {
+          /* TV 계정: 탭·컨트롤·데이터 구독 없음 — 안내 카드만 (PERMISSION_DENIED 0건) */
+          detachAll();
+          state.booted = false;
+          return;
+        }
+        syncTabFromHash();
         startAdmin();
+      }).catch(function () {
+        if (token !== state.authToken) return;
+        detachAll();
+        state.uid = null;
+        applyRoleUi(null);
+        els.denyUid.textContent = user.uid;
+        showView('deny');
       });
     });
   }
